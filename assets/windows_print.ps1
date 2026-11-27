@@ -2,7 +2,10 @@ param([switch]$List,[string]$Manifest)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
-if($List){ConvertTo-Json -InputObject @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object {$_}) -Compress;exit 0}
+if($List){
+ $default=New-Object System.Drawing.Printing.PrinterSettings
+ ConvertTo-Json -InputObject @{names=@([System.Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object {$_});default=$default.PrinterName} -Compress;exit 0
+}
 $j=Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8 | ConvertFrom-Json
 $d=New-Object System.Drawing.Printing.PrintDocument
 try {

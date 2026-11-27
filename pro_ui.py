@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox as mb
 from pathlib import Path
-import json, os, sys, tempfile, time, shutil, wave, importlib.util
+import json, os, sys, tempfile, time, shutil, wave, importlib.util, threading, queue
 import fitz
 from PIL import ImageTk
 import engine as e
@@ -10,10 +10,20 @@ import pro_engine as p
 
 class Professional:
     def __init__(self):
-        self._player=None;self._audio_dir=None;self._audio_clock=0;self._audio_elapsed=0;self._audio_state='stopped';self._reader_window=None
+        self._player=None;self._audio_dir=None;self._audio_clock=0;self._audio_elapsed=0;self._audio_state='stopped';self._reader_window=None;self._print_window=None;self._speech_session=None
         super().__init__()
-        self.bind('<Control-p>',lambda ev:self.print_studio())
+        self.bind_all('<Control-KeyPress>',self._print_shortcut,add='+')
+    def _print_shortcut(self,ev):
+        if ev.keysym.lower()!='p' and not (sys.platform=='win32' and ev.keycode==80):return
+        if self.busy:return
+        if self._print_window and self._print_window.winfo_exists():self._print_window.lift();return 'break'
+        if self.grab_current() or ev.widget.winfo_toplevel()!=self:return
+        self.safe(self.print_studio);return 'break'
+    def open(self,path=None):
+        super().open(path)
+        if self.doc and getattr(self,'canvas',None) and self.canvas.winfo_exists():self.canvas.focus_set()
     def build(self):
+        if self._speech_session:self.stop_audio()
         super().build();style=ttk.Style(self);style.map('TCombobox',fieldbackground=[('readonly',self.panel)],foreground=[('readonly',self.fg)],selectbackground=[('readonly',self.panel)],selectforeground=[('readonly',self.fg)]);side=self.winfo_children()[0]
         self.button(side,self.tr('พิมพ์เอกสาร','Print'),self.print_studio,anchor='w',icon_key='print',icon_size=23).pack(fill='x',padx=12,pady=1)
         self.button(side,self.tr('ตรวจสอบระบบ','Diagnostics'),self.diagnostics,anchor='w',icon_key='settings',icon_size=23).pack(fill='x',padx=12,pady=1)
@@ -21,7 +31,7 @@ class Professional:
         # Keep all tools reachable in dashboard even on low-height screens.
         for child in side.winfo_children():
             if isinstance(child,tk.Button) and child.pack_info().get('side')!='bottom':child.configure(pady=1);child.pack_configure(pady=0)
-        self.title('PDF REO Studio • Professional Government Edition 0.4.1 Beta')
+        self.title('PDF REO Studio • Professional Government Edition 0.4.2 Beta')
     def _combo(self,host,values,initial,width=17):
         v=tk.StringVar(value=initial);w=ttk.Combobox(host,textvariable=v,values=values,state='readonly',width=width);return v,w
     def do_ocr(self,indices,done,out=None):
@@ -108,35 +118,76 @@ class Professional:
         def play(export=False,test=False):
             if not test and not ready[0]:return mb.showwarning('Reader','กรุณา OCR ให้เสร็จก่อนเล่นเสียง',parent=w)
             val='สวัสดีค่ะ นี่คือการทดสอบเสียงภาษาไทย' if test else value();v=voice.get();r=int(rate.get());vol=volume.get()/100
+            if not val.strip():return mb.showwarning('Reader','ไม่มีข้อความสำหรับอ่าน',parent=w)
             if not export and self._audio_state=='paused' and not test:
-                self._player.unpause();self._audio_clock=time.monotonic();self._audio_state='playing';return
+                self._player.unpause();self._audio_clock=time.monotonic();self._audio_state='playing';status.set('กำลังเล่นเสียงภาษาไทย');return
+            if not export and self._audio_state in ('playing','buffering') and not test:return
             if export:
-                out=self.dest('.wav','REO_voice');
+                out=self.dest('.wav','REO_voice')
                 if not out:return
-            else:
-                self.stop_audio();self._audio_dir=tempfile.TemporaryDirectory();out=str(Path(self._audio_dir.name)/'voice.wav')
-            def done(path):
-                if not w.winfo_exists():return
-                if export:return mb.showinfo('WAV','บันทึกเสียงแล้ว '+path,parent=w)
+                self.stop_audio();status.set('กำลังสร้าง WAV ทุกช่วง...')
+                def export_job():
+                    try:return True,p.synthesize(val,out,v,r)
+                    except Exception as ex:return False,str(ex)
+                def export_done(result):
+                    ok,msg=result
+                    if not w.winfo_exists():return
+                    status.set('บันทึก WAV แล้ว' if ok else 'สร้าง WAV ไม่สำเร็จ: '+msg)
+                    (mb.showinfo if ok else mb.showerror)('WAV',msg,parent=w)
+                self.job(export_job,export_done);return
+            self.stop_audio();duration[0]=0;progress['value']=0
+            session={'queue':queue.Queue(),'cancel':threading.Event(),'done':threading.Event(),'folder':Path(tempfile.mkdtemp(prefix='reo_voice_')),'pending':[],'finished':False,'played':0,'received':0,'total_seconds':0.,'current_seconds':0.,'completed_seconds':0.,'error':None}
+            self._speech_session=session;self._audio_state='buffering';status.set('กำลังเตรียมเสียงช่วงแรก • เริ่มเล่นทันทีเมื่อพร้อม')
+            def worker():
                 try:
-                    player=get_audio();player.load(path);player.set_volume(vol);player.play()
-                    with wave.open(path,'rb') as wav:duration[0]=wav.getnframes()/wav.getframerate()
-                    self._audio_clock=time.monotonic();self._audio_elapsed=0;self._audio_state='playing';status.set('กำลังเล่นเสียงภาษาไทย')
-                except Exception as ex:status.set('เล่นเสียงไม่ได้: '+str(ex));mb.showerror('Audio',str(ex),parent=w)
-            status.set('กำลังสร้างไฟล์เสียง...');self.job(lambda:p.synthesize(val,out,v,r),done)
+                    for path in p.speech_parts(val,session['folder'],v,r,session['cancel']):
+                        if session['cancel'].is_set():break
+                        session['queue'].put(('part',path))
+                except Exception as ex:session['queue'].put(('error',str(ex)))
+                finally:
+                    session['queue'].put(('done',None));session['done'].set()
+                    if session['cancel'].is_set():shutil.rmtree(session['folder'],ignore_errors=True)
+            threading.Thread(target=worker,daemon=True).start()
         def pause():
-            if self._audio_state=='playing':self._player.pause();self._audio_elapsed+=time.monotonic()-self._audio_clock;self._audio_state='paused';status.set('พักเสียง')
-        def stop():self.stop_audio();progress['value']=0;duration[0]=0;status.set('หยุดเสียง')
+            if self._audio_state=='playing':self._player.pause();self._audio_elapsed+=time.monotonic()-self._audio_clock;self._audio_state='paused';status.set('พักเสียง • กดเล่น / ต่อ เพื่ออ่านต่อ')
+        def stop():self.stop_audio();progress['value']=0;duration[0]=0;status.set('หยุดเสียงแล้ว • กดเล่นเพื่อเริ่มใหม่')
         for label,fn in [('▶ เล่น / ต่อ',play),('Ⅱ พัก',pause),('■ หยุด',stop),('WAV',lambda:play(True)),('ทดสอบเสียง',lambda:play(test=True))]:self.button(audio,label,fn,label.startswith('▶')).pack(side='left',padx=2)
         def change_volume(v):
             if self._player:self._player.set_volume(float(v)/100)
         tk.Scale(footer,from_=0,to=100,variable=volume,orient='horizontal',command=change_volume,length=90,bg=self.panel,fg=self.fg,highlightthickness=0).pack(side='right');self.label(footer,'เสียง / Volume',9).pack(side='right')
         def tick():
             if not w.winfo_exists():return
+            session=self._speech_session
+            if session:
+                try:
+                    while True:
+                        kind,payload=session['queue'].get_nowait()
+                        if kind=='part':
+                            with wave.open(payload,'rb') as wav:secs=wav.getnframes()/wav.getframerate()
+                            session['pending'].append((payload,secs));session['received']+=1;session['total_seconds']+=secs
+                        elif kind=='error':session['error']=payload
+                        else:session['finished']=True
+                except queue.Empty:pass
+                try:
+                    if session['error']:
+                        msg=session['error'];self.stop_audio();status.set('สร้างเสียงไม่สำเร็จ: '+msg);mb.showerror('Audio',msg+'\nลองเลือก Windows Thai หรืออ่านข้อความสั้นลง',parent=w)
+                    else:
+                        if self._audio_state=='playing' and not self._player.get_busy():
+                            self._player.unload();session['completed_seconds']+=session['current_seconds'];self._audio_elapsed=0;self._audio_state='buffering'
+                        if self._audio_state=='buffering':
+                            if session['pending']:
+                                path,secs=session['pending'].pop(0);player=get_audio();player.load(path);player.set_volume(volume.get()/100);player.play();session['played']+=1;session['current_seconds']=secs;self._audio_clock=time.monotonic();self._audio_elapsed=0;self._audio_state='playing'
+                            elif session['finished']:
+                                secs=session['completed_seconds'];self.stop_audio();duration[0]=secs;self._audio_elapsed=secs;status.set('เล่นเสียงจบแล้ว')
+                            else:status.set('กำลังเตรียมเสียงช่วงถัดไป...')
+                        if self._speech_session is session and self._audio_state=='playing':status.set(f'กำลังเล่นช่วง {session["played"]} • สร้างแล้ว {session["received"]} ช่วง'+(' • ครบแล้ว' if session['finished'] else ' • กำลังสร้างช่วงต่อไป'))
+                except Exception as ex:self.stop_audio();status.set('เล่นเสียงไม่ได้: '+str(ex));mb.showerror('Audio',str(ex),parent=w)
+            session=self._speech_session
             elapsed=self._audio_elapsed+(time.monotonic()-self._audio_clock if self._audio_state=='playing' else 0)
-            if self._audio_state=='playing' and not self._player.get_busy():self._audio_state='stopped';self._audio_elapsed=duration[0];elapsed=duration[0];status.set('เล่นเสียงจบแล้ว')
+            if session:
+                elapsed=session['completed_seconds']+(min(session['current_seconds'],elapsed) if self._audio_state in ('playing','paused') else 0);duration[0]=session['total_seconds']
             def fmt(x):return f'{int(x)//60:02}:{int(x)%60:02}'
-            timeline.set(fmt(min(elapsed,duration[0]))+' / '+fmt(duration[0]));progress['value']=min(100,elapsed/max(.01,duration[0])*100);w.after(250,tick)
+            timeline.set(fmt(min(elapsed,duration[0]))+' / '+(fmt(duration[0]) if not session or session['finished'] else '...'));progress['value']=min(100,elapsed/max(.01,duration[0])*100);w.after(150,tick)
         def close():
             if self.busy:return mb.showinfo('Reader','กำลังประมวลผล กรุณารอให้เสร็จ',parent=w)
             self.stop_audio();w.destroy();self._reader_window=None
@@ -151,17 +202,28 @@ class Professional:
             try:self._audio_dir.cleanup()
             except OSError:pass
             self._audio_dir=None
+        session=self._speech_session;self._speech_session=None
+        if session:
+            session['cancel'].set()
+            if session['done'].is_set():shutil.rmtree(session['folder'],ignore_errors=True)
         super().stop_audio()
     def print_studio(self):
+        if self._print_window and self._print_window.winfo_exists():self._print_window.lift();self._print_window.focus_set();return
         if not self.get_document():return
-        data=self.snapshot();n=len(self.doc);current=self.page;w=self.dialog('REO Print Studio','1040x710');w.minsize(780,620)
+        data=self.snapshot();n=len(self.doc);current=self.page;w=self.dialog('REO Print Studio','1160x740');self._print_window=w;w.minsize(780,590)
+        w.bind('<Escape>',lambda ev:w.destroy())
         self.label(w,'Print Studio • ตั้งค่าการพิมพ์',20,True).pack(anchor='w',padx=16,pady=8)
         bottom=self.frame(w);bottom.pack(side='bottom',fill='x',padx=12,pady=8)
-        layout=self.frame(w,self.bg);layout.pack(fill='both',expand=True,padx=12,pady=4);left=self.frame(layout);left.pack(side='left',fill='y',padx=(0,10));right=self.frame(layout);right.pack(side='left',fill='both',expand=True)
+        printerbar=self.frame(w);printerbar.pack(fill='x',padx=12,pady=4);self.label(printerbar,'เครื่องพิมพ์ / Printer',10,True).pack(anchor='w',padx=8,pady=(4,0))
+        printer,pc=self._combo(printerbar,[],'',50);pc.pack(fill='x',padx=8,pady=4)
+        printer_status=tk.StringVar(value='กำลังค้นหาเครื่องพิมพ์ Windows...');printer_label=self.label(printerbar,textvariable=printer_status,fg=self.muted,size=9,justify='left',wraplength=1000);printer_label.pack(anchor='w',padx=8,pady=(0,4));printerbar.bind('<Configure>',lambda ev:printer_label.configure(wraplength=max(200,ev.width-20)))
+        layout=tk.PanedWindow(w,orient='horizontal',bg=self.edge,sashwidth=9,sashrelief='raised',showhandle=True,opaqueresize=True);layout.pack(fill='both',expand=True,padx=12,pady=4)
+        left_host=self.frame(layout);right=self.frame(layout);layout.add(left_host,minsize=245,width=335);layout.add(right,minsize=230,stretch='always')
+        lc=tk.Canvas(left_host,bg=self.panel,highlightthickness=0);ls=ttk.Scrollbar(left_host,command=lc.yview);ls.pack(side='right',fill='y');lc.pack(fill='both',expand=True);lc.configure(yscrollcommand=ls.set);left=self.frame(lc);lid=lc.create_window(0,0,window=left,anchor='nw');left.bind('<Configure>',lambda ev:lc.configure(scrollregion=lc.bbox('all')));lc.bind('<Configure>',lambda ev:lc.itemconfigure(lid,width=ev.width))
+        self.label(left,'ลากเส้นแบ่งด้านข้างเพื่อปรับความกว้าง',9,fg=self.muted,wraplength=210).pack(anchor='w',padx=8,pady=3)
         fields={}
         def combo(label,values,initial):
-            r=self.frame(left);r.pack(fill='x',padx=8,pady=4);self.label(r,label,10,True).pack(side='left');v,c=self._combo(r,values,initial,15);c.pack(side='right',padx=(6,0));fields[label]=v;return v,c
-        printer,pc=combo('เครื่องพิมพ์ / Printer',[], '');
+            r=self.frame(left);r.pack(fill='x',padx=8,pady=4);self.label(r,label,10,True).pack(side='left');v,c=self._combo(r,values,initial,11);c.pack(side='right',fill='x',expand=True,padx=(6,0));fields[label]=v;return v,c
         paper,_=combo('กระดาษ / Paper',list(p.PAPERS),'A4');orientation,_=combo('แนว / Orientation',['Portrait','Landscape'],'Portrait');nup,_=combo('หน้าต่อแผ่น / N-up',['1','2','4','6','9','16'],'1');scale,_=combo('ขนาด / Scale',['Fit','Actual','Shrink'],'Fit');parity,_=combo('หน้าคู่คี่ / Parity',['All','Odd','Even'],'All');duplex,_=combo('สองด้าน / Duplex',['Simplex','Vertical','Horizontal'],'Simplex')
         scope=tk.StringVar(value='All');copies=tk.IntVar(value=1);margin=tk.IntVar(value=8);gray=tk.BooleanVar(value=True);notes=tk.BooleanVar(value=True);reverse=tk.BooleanVar(value=False)
         row=self.frame(left);row.pack(fill='x',padx=8,pady=5);self.label(row,'หน้า').grid(row=0,column=0);tk.Entry(row,textvariable=scope,width=15).grid(row=0,column=1);self.label(row,'ชุด').grid(row=1,column=0);ttk.Spinbox(row,from_=1,to=99,textvariable=copies,width=6).grid(row=1,column=1,sticky='w');self.label(row,'ขอบ mm').grid(row=2,column=0);ttk.Spinbox(row,from_=0,to=40,textvariable=margin,width=6).grid(row=2,column=1,sticky='w')
@@ -176,8 +238,13 @@ class Professional:
                 im.thumbnail((max(200,right.winfo_width()-20),max(200,right.winfo_height()-50)));preview.image=ImageTk.PhotoImage(im,master=w);preview.configure(image=preview.image);info.set(f'แผ่น {page[0]+1}/{num} • {len(idx)} หน้า • {s["paper"]}')
             except Exception as ex:info.set(str(ex))
         for label,delta in [('←',-1),('→',1),('อัปเดตพรีวิว',0)]:self.button(nav,label,lambda d=delta:render(d)).pack(side='right',padx=2)
-        for v in list(fields.values())[1:]+[scope,margin,gray,notes,reverse]:
-            v.trace_add('write',lambda *args:render())
+        pending_render=[None]
+        def schedule_render(*args):
+            if pending_render[0]:w.after_cancel(pending_render[0])
+            pending_render[0]=w.after(180,lambda:(pending_render.__setitem__(0,None),render()))
+        for v in list(fields.values())+[scope,margin,gray,notes,reverse]:v.trace_add('write',schedule_render)
+        # Update on sash release or window resize, not continuously while dragging.
+        layout.bind('<ButtonRelease-1>',schedule_render);w.bind('<Configure>',lambda ev:schedule_render() if ev.widget==w else None)
         def pdf():
             def run():
                 idx=selection();s=settings();out=self.dest(initial='REO_print_layout')
@@ -187,19 +254,27 @@ class Professional:
             def run():
                 idx=selection();s=settings();name=printer.get();c=copies.get();d=duplex.get()
                 if not name:raise ValueError('กรุณาเลือกเครื่องพิมพ์')
-                if 'print to pdf' in name.lower():return mb.showinfo('Print','สำหรับ Microsoft Print to PDF ให้ใช้ปุ่มบันทึก PDF แทน',parent=w)
+                if any(x in name.lower() for x in ('onenote','xps','print to pdf','fax')):return mb.showinfo('Print','เครื่องพิมพ์ที่เลือกเป็นเครื่องพิมพ์เสมือน กรุณาเลือกเครื่องพิมพ์จริง หรือใช้บันทึก PDF ตามพรีวิว',parent=w)
                 if not mb.askyesno('Print',f'ส่ง {len(idx)} หน้า จำนวน {c} ชุด ไปยัง {name}?',parent=w):return
                 self.job(lambda:p.print_windows(data,idx,s,name,c,d),lambda msg:mb.showinfo('Print',msg,parent=w))
             self.safe(run)
+        default_name=['']
+        def selected_printer(*args):
+            name=printer.get()
+            virtual=any(x in name.lower() for x in ('onenote','xps','print to pdf','fax'))
+            printer_status.set(('เลือก: '+name+(' • เครื่องพิมพ์เริ่มต้นของ Windows' if name==default_name[0] else '')+(' • เครื่องพิมพ์เสมือน' if virtual else '')) if name else 'กรุณาเลือกเครื่องพิมพ์ • หากไม่พบ ให้เพิ่มใน Windows Settings')
+        printer.trace_add('write',selected_printer)
         def refresh_printers():
-            def done(values):
+            def done(info):
                 if not w.winfo_exists():return
-                pc.configure(values=values);printer.set(values[0] if values else '');
-                if not values:info.set('ไม่พบเครื่องพิมพ์ Windows — ยังบันทึก PDF ได้')
-            self.job(p.printer_list,done)
+                values=info['names'];default_name[0]=info['default'];pc.configure(values=values);printer.set(p.preferred_printer(info,printer.get()))
+                if not values:printer_status.set('ไม่พบเครื่องพิมพ์ Windows — ยังบันทึก PDF ได้')
+            self.job(p.printer_info,done)
         self.button(bottom,'ค้นหาเครื่องพิมพ์',refresh_printers).pack(side='left');self.button(bottom,'บันทึก PDF ตามพรีวิว',pdf).pack(side='right',padx=5);self.button(bottom,'พิมพ์ / Print',send,True,icon_key='print').pack(side='right');self.label(bottom,'ขอบจริงขึ้นอยู่กับ Driver • Actual อาจตัดขอบ',fg=self.muted,size=9).pack(side='left',padx=6)
         w.after(150,render)
         if sys.platform=='win32':w.after(300,refresh_printers)
+        else:printer_status.set('ตรวจสอบเครื่องพิมพ์ได้บน Windows เท่านั้น')
+        w.focus_set()
     def diagnostics(self):
         w=self.dialog('REO System Diagnostics','720x520');self.label(w,'System Diagnostics',20,True).pack(anchor='w',padx=15,pady=8);bottom=self.frame(w);bottom.pack(side='bottom',fill='x',padx=12,pady=8);t=self.text_widget(w,height=1);t.pack(fill='both',expand=True,padx=12,pady=5)
         def check():

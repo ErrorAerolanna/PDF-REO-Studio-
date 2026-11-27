@@ -1,5 +1,5 @@
 """OCR, speech and print layout; network only in explicit Gemini OCR mode."""
-import base64, csv, io, json, os, re, shutil, subprocess, sys, tempfile, wave
+import base64, csv, io, json, os, re, shutil, subprocess, sys, tempfile, wave, threading, unicodedata
 from pathlib import Path
 import urllib.request, urllib.error
 import fitz
@@ -130,9 +130,20 @@ def powershell(script,*args,timeout=180):
     if sys.platform!='win32':raise RuntimeError('รองรับ Windows เท่านั้น')
     return run_process(['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',e.ROOT/'assets'/script,*args],timeout)
 
-def printer_list():
-    if sys.platform!='win32':return []
-    result=json.loads(powershell('windows_print.ps1','-List',timeout=30));return result if isinstance(result,list) else [result] if result else []
+def printer_info():
+    if sys.platform!='win32':return {'names':[], 'default':''}
+    result=json.loads(powershell('windows_print.ps1','-List',timeout=30))
+    if isinstance(result,dict):
+        names=result.get('names') or []
+        if isinstance(names,str):names=[names]
+        return {'names':names,'default':result.get('default') or ''}
+    return {'names':result if isinstance(result,list) else [result] if result else [],'default':''}
+
+def printer_list():return printer_info()['names']
+
+def preferred_printer(info,previous=''):
+    names=info['names'];default=info.get('default','')
+    return previous if previous in names else default if default in names else ''
 
 def print_windows(data,indices,settings,printer,copies,duplex):
     if not 1<=copies<=99:raise ValueError('Invalid copies')
@@ -144,30 +155,87 @@ def print_windows(data,indices,settings,printer,copies,duplex):
         powershell('windows_print.ps1','-Manifest',manifest,timeout=600)
     return 'ส่งงานเข้า Windows print spooler แล้ว'
 
-def synthesize(text,out,provider='Bundled Thai',rate=0):
+_speech_lock=threading.Lock()
+
+def speech_chunks(text,limit=120):
+    """Keep all text, prefer punctuation/whitespace, avoid splitting Thai combining marks."""
+    if limit<1:raise ValueError('Invalid chunk size')
+    while text:
+        if len(text)<=limit:
+            yield text;break
+        cut=limit
+        matches=list(re.finditer(r'[\s.!?;。！？]+',text[:limit]))
+        if matches and matches[-1].end()>=limit//2:cut=matches[-1].end()
+        while cut>1 and cut<len(text) and unicodedata.category(text[cut]).startswith('M'):cut-=1
+        # Keep Thai leading vowels and following consonant together.
+        if cut>1 and text[cut-1] in 'เแโใไ':cut-=1
+        yield text[:cut];text=text[cut:]
+
+def _phoneme_limit_error(ex):
+    msg=str(ex).lower()
+    return 'phoneme' in msg and ('max' in msg or 'limit' in msg or 'shorter' in msg)
+
+def speech_parts(text,folder,provider='Bundled Thai',rate=0,cancel=None):
+    """Yield PCM WAV paths as each part completes. Reuse a single model; split again on model limit."""
     if not text.strip():raise ValueError('ไม่มีข้อความสำหรับอ่าน')
-    if len(text)>12000:raise ValueError('เลือกข้อความไม่เกิน 12,000 ตัวอักษรต่อครั้ง')
+    folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
+    cancelled=lambda:cancel is not None and cancel.is_set()
+    count=0
+    with _speech_lock:
+        if cancelled():return
+        if provider=='Bundled Thai':
+            os.environ['HF_HUB_OFFLINE']='1';os.environ['TRANSFORMERS_OFFLINE']='1'
+            from pythaitts import TTS
+            model=TTS(pretrained='makham_paradee')
+        elif provider!='Windows Thai':raise ValueError('Unknown voice engine')
+        def render(part):
+            nonlocal count
+            if cancelled() or not part.strip():return
+            path=folder/f'part_{count:06d}.wav'
+            try:
+                if provider=='Windows Thai':
+                    f=folder/'text.txt';f.write_text(part,encoding='utf-8-sig');powershell('windows_voice.ps1','-TextPath',f,'-OutputPath',path,'-Rate',str(rate))
+                else:model.tts(part,filename=str(path))
+            except Exception as ex:
+                path.unlink(missing_ok=True)
+                if _phoneme_limit_error(ex) and len(part)>1:
+                    for short in speech_chunks(part,max(1,len(part)//2)):
+                        if len(short)>=len(part):raise
+                        yield from render(short)
+                    return
+                raise
+            if cancelled():return
+            try:
+                with wave.open(str(path),'rb') as probe:params=probe.getparams()
+            except wave.Error:
+                import soundfile
+                samples,sr=soundfile.read(str(path));normalized=path.with_suffix('.pcm.wav');soundfile.write(str(normalized),samples,sr,subtype='PCM_16');path.unlink();normalized.rename(path)
+            with wave.open(str(path),'rb') as w:
+                if not w.getnframes():raise RuntimeError('สร้างเสียงไม่สำเร็จ')
+                params=w.getparams();frames=w.readframes(w.getnframes()) if provider!='Windows Thai' and rate else None
+            if frames is not None:
+                with wave.open(str(path),'wb') as dest:dest.setparams(params);dest.setframerate(round(params.framerate*(1+rate*.1)));dest.writeframes(frames)
+            count+=1;yield str(path)
+        for part in speech_chunks(text,120 if provider=='Bundled Thai' else 500):
+            if cancelled():break
+            yield from render(part)
+
+def synthesize(text,out,provider='Bundled Thai',rate=0):
     out=e.fresh(out)
     with tempfile.TemporaryDirectory() as td:
-        path=Path(td)/'voice.wav'
-        if provider=='Windows Thai':
-            f=Path(td)/'text.txt';f.write_text(text,encoding='utf-8-sig');powershell('windows_voice.ps1','-TextPath',f,'-OutputPath',path,'-Rate',str(rate))
-        else:
-            os.environ['HF_HUB_OFFLINE']='1';os.environ['TRANSFORMERS_OFFLINE']='1';from pythaitts import TTS
-            TTS(pretrained='makham_paradee').tts(text,filename=str(path))
-        # Normalize non-PCM WAV if the neural engine uses float encoding.
-        try:
-            with wave.open(str(path),'rb') as probe:probe.getparams()
-        except wave.Error:
-            import soundfile
-            samples,sr=soundfile.read(str(path));normalized=Path(td)/'pcm.wav';soundfile.write(str(normalized),samples,sr,subtype='PCM_16');path=normalized
-        with wave.open(str(path),'rb') as w:
-            if not w.getnframes():raise RuntimeError('สร้างเสียงไม่สำเร็จ')
-            # Optional simple speed adjustment (pitch changes), no model re-run.
-            if provider!='Windows Thai' and rate:
-                params=w.getparams();frames=w.readframes(w.getnframes())
-                with wave.open(str(out),'wb') as dest:dest.setparams(params);dest.setframerate(round(params.framerate*(1+rate*.1)));dest.writeframes(frames)
-            else:shutil.copyfile(path,out)
+        if not text.strip():raise ValueError('ไม่มีข้อความสำหรับอ่าน')
+        joined=Path(td)/'joined.wav';params=None
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            for path in speech_parts(text,td,provider,rate):
+                with wave.open(path,'rb') as src:
+                    spec=(src.getnchannels(),src.getsampwidth(),src.getframerate())
+                    if params is None:params=spec;dest=stack.enter_context(wave.open(str(joined),'wb'));dest.setnchannels(spec[0]);dest.setsampwidth(spec[1]);dest.setframerate(spec[2])
+                    elif spec!=params:raise RuntimeError('รูปแบบเสียงแต่ละช่วงไม่ตรงกัน')
+                    dest.writeframes(src.readframes(src.getnframes()))
+            if params is None:raise ValueError('ไม่มีข้อความสำหรับอ่าน')
+        # Exclusive creation: never overwrite existing work, even if created mid-synthesis.
+        with joined.open('rb') as src,out.open('xb') as dst:shutil.copyfileobj(src,dst)
     return str(out)
 
 def crop_page(doc,index,mm):

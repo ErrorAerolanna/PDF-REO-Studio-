@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as td:
         assert not a.busy
         assert any('REO DOCUMENT' in c.get('1.0','end') for c in walk(w) if isinstance(c,tk.Text))
     if os.getenv('REO_SCREENSHOTS'):
-        from PIL import ImageGrab;ImageGrab.grab().save(Path(os.environ['REO_SCREENSHOTS'])/'REO_v040_ocr.png')
+        from PIL import ImageGrab;ImageGrab.grab().save(Path(os.environ['REO_SCREENSHOTS'])/'REO_v042_ocr.png')
     # Mock the audio device and speech engine, not button behavior.
     import wave
     class Player:
@@ -48,17 +48,20 @@ with tempfile.TemporaryDirectory() as td:
     def fake_synth(text,out,*args):
         with wave.open(out,'wb') as wav:wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(8000);wav.writeframes(b'\0\0'*8000)
         return out
-    a._player=Player();p.synthesize=fake_synth;button(w,'ทดสอบเสียง').invoke()
+    def fake_parts(text,folder,*args):
+        yield fake_synth(text,str(Path(folder)/'part.wav'))
+    a._player=Player();p.speech_parts=fake_parts;button(w,'ทดสอบเสียง').invoke()
     until=time.monotonic()+10
-    while a.busy and time.monotonic()<until:flush(a,.1)
+    while a._audio_state=='buffering' and time.monotonic()<until:flush(a,.1)
     assert a._audio_state=='playing';button(w,'Ⅱ พัก').invoke();assert a._audio_state=='paused'
     # resume uses OCR-ready text; test when actual OCR ran
     if p.e.ocr_exe():button(w,'▶ เล่น / ต่อ').invoke();assert a._audio_state=='playing'
     button(w,'■ หยุด').invoke();assert a._audio_state=='stopped' and a._audio_dir is None
     w.destroy();a._reader_window=None
-    a.print_studio();flush(a);w=next(c for c in a.winfo_children() if isinstance(c,tk.Toplevel));button(w,'อัปเดตพรีวิว').invoke();a.update()
+    a.focus_force();a.canvas.focus_set();a.update();a.canvas.event_generate('<Control-KeyPress-p>');flush(a);w=a._print_window;assert w and w.winfo_exists(), 'Ctrl+P failed';button(w,'อัปเดตพรีวิว').invoke();a.update()
     assert button(w,'พิมพ์ / Print').winfo_ismapped();assert button(w,'บันทึก PDF ตามพรีวิว').winfo_ismapped();assert any(getattr(c,'image',None) for c in walk(w) if isinstance(c,tk.Label))
+    pane=next(c for c in walk(w) if isinstance(c,tk.PanedWindow));before=pane.sash_coord(0)[0];pane.sash_place(0,before+70,0);flush(a);assert pane.sash_coord(0)[0]>before
     if os.getenv('REO_SCREENSHOTS'):
-        from PIL import ImageGrab;ImageGrab.grab().save(Path(os.environ['REO_SCREENSHOTS'])/'REO_v040_print.png')
+        from PIL import ImageGrab;ImageGrab.grab().save(Path(os.environ['REO_SCREENSHOTS'])/'REO_v042_print.png')
     w.destroy();a.dirty=False;a.quit_app()
 print('GUI PASS: OCR workspace, visible playback controls, print preview')
