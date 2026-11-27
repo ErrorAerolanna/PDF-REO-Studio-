@@ -1,0 +1,2 @@
+-r requirements.txt
+pythaitts==1.0.0
