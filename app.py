@@ -338,7 +338,13 @@ class Studio(tk.Tk):
             self.audio_path=None
     def quit_app(self):
         if self.busy:return mb.showwarning(APP,'กรุณารอให้งานเสร็จก่อนปิดโปรแกรม')
-        if self.allow_close():self.stop_audio();self.destroy()
+        if self.allow_close():
+            self.stop_audio()
+            if self.doc is not None:
+                if not self.doc.is_closed:
+                    self.doc.close()
+                self.doc = None
+            self.destroy()
 def self_test(mode,log):
     try:
         with tempfile.TemporaryDirectory() as temp:
@@ -351,7 +357,17 @@ def self_test(mode,log):
                 os.environ['HF_HUB_OFFLINE']='1';os.environ['TRANSFORMERS_OFFLINE']='1'
                 from pythaitts import TTS
                 wav=tmp/'voice.wav';TTS(pretrained='makham_paradee').tts('สวัสดีค่ะ',filename=str(wav));assert wav.stat().st_size>44
-            app=Studio();app.open(str(p));app.update();app.theme();app.update();app.theme();app.destroy()
+            app = Studio()
+            try:
+                app.open(str(p))
+                assert app.doc is not None and not app.doc.is_closed, 'PDF open failed'
+                app.update()
+                app.theme()
+                app.update()
+                app.theme()
+            finally:
+                app.quit_app()
+            assert app.doc is None, 'PDF document was not released'
         Path(log).write_text('PASS',encoding='utf-8');return 0
     except Exception:
         Path(log).write_text(traceback.format_exc(),encoding='utf-8');return 1
