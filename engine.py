@@ -189,6 +189,8 @@ def overlay(page,rect,text='',kind='text',hexcode='#202020',size=15,image_path=N
             ax=int(arr.split()[0]);arr=d.xref_object(ax);d.update_object(ax,arr.strip()[:-1]+f' {x} 0 R ]')
         elif typ=='array':d.xref_set_key(p.xref,'Annots',arr.strip()[:-1]+f' {x} 0 R ]')
         else:d.xref_set_key(p.xref,'Annots',f'[{x} 0 R]')
+        d.xref_set_key(x,"REOColor",fitz.get_pdf_str(hexcode))
+        d.xref_set_key(x,"REOSize",str(float(size)))
         d.reload_page(p)
         return x
 
@@ -197,6 +199,83 @@ def move_overlay(page,xref,dx,dy):
     if not a.info.get('subject','').startswith('REO:'):raise ValueError('Only REO notes, text and images can be moved')
     r=(a.rect+(dx,dy,dx,dy))*~page.transformation_matrix
     d=page.parent;d.xref_set_key(xref,'Rect','['+' '.join(str(v) for v in r)+']');d.reload_page(page)
+
+# Annotation editing. Preserve the existing appearance stream when moving; translate
+# geometry arrays too so PDF viewers and future edits agree with the visible position.
+MOVABLE_ANNOTATIONS = {'Text','FreeText','Line','Square','Circle','Polygon','PolyLine',
+                       'Highlight','Underline','Squiggly','StrikeOut','Stamp','Ink','Caret'}
+
+def movable_annotation(a):
+    return a.type[1] in MOVABLE_ANNOTATIONS
+
+def resizable_annotation(a):
+    return a.info.get('subject','') in ('REO:note','REO:text','REO:image')
+
+def editable_annotation(a):
+    return a.info.get('subject','') in ('REO:note','REO:text') or a.type[1]=='Text'
+
+def _pdf_rect(page,rect):
+    r=fitz.Rect(rect)*~page.transformation_matrix
+    return '['+' '.join(f'{v:.8f}' for v in r)+']'
+
+def move_annotation(page,xref,dx,dy):
+    a=page.load_annot(xref)
+    if not movable_annotation(a):raise ValueError('Annotation type cannot be moved safely')
+    d=page.parent; r=a.rect+(dx,dy,dx,dy)
+    inverse=~page.transformation_matrix
+    origin=fitz.Point(0,0)*inverse; end=fitz.Point(dx,dy)*inverse
+    delta=end-origin
+    # Numeric-only arrays, including nested InkList arrays. Do not alter unsupported
+    # indirect objects or other PDF syntax.
+    for key in ('QuadPoints','InkList','L','Vertices','CL'):
+        typ,val=d.xref_get_key(xref,key)
+        if typ=='null':continue
+        if typ!='array':raise ValueError('Unsupported annotation geometry: '+key)
+        nums=r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?'
+        if re.sub(nums,'',val).strip('[] \r\n\t'):raise ValueError('Invalid annotation geometry')
+        count=[0]
+        def translate(m):
+            axis=count[0]%2;count[0]+=1
+            return f'{float(m.group())+(delta.x if axis==0 else delta.y):.8f}'
+        out=re.sub(nums,translate,val)
+        if count[0]%2:raise ValueError('Invalid annotation geometry')
+        d.xref_set_key(xref,key,out)
+    d.xref_set_key(xref,'Rect',_pdf_rect(page,r))
+    # Attached comment popups should follow the parent annotation.
+    typ,popup=d.xref_get_key(xref,'Popup')
+    if typ=='xref':
+        px=int(popup.split()[0]);rt,rv=d.xref_get_key(px,'Rect')
+        if rt=='array':
+            values=[float(n) for n in re.findall(r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)',rv)]
+            if len(values)==4:d.xref_set_key(px,'Rect','['+' '.join(str(v+(delta.x if i%2==0 else delta.y)) for i,v in enumerate(values))+']')
+    d.reload_page(page)
+    return xref
+
+def revise_annotation(page,xref,rect=None,text=None):
+    """Update note/text appearance, preserving its annotation identity. Resize image AP only."""
+    a=page.load_annot(xref);d=page.parent;i=page.number
+    kind=a.info.get('subject','');r=fitz.Rect(rect if rect is not None else a.rect);r.normalize()
+    if kind=='REO:image' and rect is not None and text is None:
+        d.xref_set_key(xref,'Rect',_pdf_rect(page,r));d.reload_page(page);return xref
+    if kind not in ('REO:note','REO:text'):
+        if a.type[1]=='Text' and text is not None and rect is None:
+            a.set_info(content=text);d.reload_page(page);return xref
+        raise ValueError('Only REO note/text boxes support editing and resizing')
+    content=a.info.get('content','') if text is None else text
+    if not content.strip():raise ValueError('กรุณากรอกข้อความ / Enter text')
+    typ,hexcode=d.xref_get_key(xref,'REOColor')
+    if typ!='string' or not re.fullmatch(r'#[0-9a-fA-F]{6}',hexcode):hexcode='#27213A'
+    typ,value=d.xref_get_key(xref,'REOSize');size=float(value) if typ in ('int','real') else 14.
+    new=overlay(page,r,content,kind.split(':',1)[1],hexcode,size)
+    p=d[i];typ,appearance=d.xref_get_key(new,'AP')
+    if typ!='dict':raise RuntimeError('Cannot create note appearance')
+    # New appearance belongs to the same document; retain it via the old xref.
+    d.xref_set_key(xref,'AP',appearance)
+    d.xref_set_key(xref,'Rect',_pdf_rect(p,r))
+    d.xref_set_key(xref,'Contents',fitz.get_pdf_str(content))
+    d.xref_set_key(xref,'REOColor',fitz.get_pdf_str(hexcode));d.xref_set_key(xref,'REOSize',str(size))
+    p.delete_annot(p.load_annot(new));d.reload_page(p)
+    return xref
 
 def ocr_snapshot(data,indices,dpi=300,lang='tha+eng',out=None):
     """OCR chosen pages of current edited snapshot, not a separately selected source."""

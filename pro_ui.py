@@ -21,7 +21,7 @@ class Professional:
         # Keep all tools reachable in dashboard even on low-height screens.
         for child in side.winfo_children():
             if isinstance(child,tk.Button) and child.pack_info().get('side')!='bottom':child.configure(pady=1);child.pack_configure(pady=0)
-        self.title('PDF REO Studio • Professional Government Edition 0.4.0 Beta')
+        self.title('PDF REO Studio • Professional Government Edition 0.4.1 Beta')
     def _combo(self,host,values,initial,width=17):
         v=tk.StringVar(value=initial);w=ttk.Combobox(host,textvariable=v,values=values,state='readonly',width=width);return v,w
     def do_ocr(self,indices,done,out=None):

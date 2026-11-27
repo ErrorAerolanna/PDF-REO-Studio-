@@ -74,7 +74,7 @@ class Upgrade:
         for w in side.winfo_children():
             if isinstance(w,tk.Button):w.configure(padx=8,pady=3)
         self.option_add('*Font',f'{{{self.family}}} {self.fontsize}')
-        self.title('PDF REO Studio • Government Edition 0.4.0 Beta')
+        self.title('PDF REO Studio • Government Edition 0.4.1 Beta')
     def label(self,p,text='',size=11,bold=False,fg=None,**kw):
         return tk.Label(p,text=text,bg=p.cget('bg'),fg=fg or self.fg,font=(self.family,size,'bold' if bold else 'normal'),**kw)
     def icon(self,key,size=24,line=False,active=False):
@@ -102,6 +102,9 @@ class Upgrade:
         return b
     def select_tool(self,t):
         super().select_tool(t)
+        if t!='select':
+            self._annotation_selection=None
+            self.draw_annotation_selection()
         for key,btn in getattr(self,'toolbuttons',{}).items():
             if btn.winfo_exists():self.decorate(btn,key,19,line=True,active=(key==t))
     def settings(self):
@@ -149,9 +152,9 @@ class Upgrade:
         self.pagelabel=self.label(nav,'',fg=self.muted);self.pagelabel.grid(row=1,column=5,columnspan=3,sticky='e')
         content=self.frame(b,self.bg);content.pack(fill='both',expand=True,padx=12,pady=4)
         left=self.frame(content);left.pack(side='left',fill='y');self.label(left,self.tr('หน้า','Pages'),bold=True).pack(pady=5);self.pages=tk.Listbox(left,width=7,bg=self.panel,fg=self.fg,selectbackground=self.accent,bd=0,exportselection=False,font=(self.family,11));self.pages.pack(fill='both',expand=True,padx=4);self.pages.bind('<<ListboxSelect>>',lambda x:self.goto(self.pages.curselection()[0]) if self.pages.curselection() and not self._scrolling else None)
-        right=self.frame(content);right.pack(side='right',fill='y');self.label(right,self.tr('โน้ตและคำอธิบาย','Comments'),bold=True).pack(pady=5);self.notes=tk.Listbox(right,width=20,bg=self.panel,fg=self.fg,selectbackground=self.accent,bd=0,exportselection=False,font=(self.family,10));self.notes.pack(fill='both',expand=True,padx=4);self.notes.bind('<Double-Button-1>',lambda x:self.show_note());self.button(right,self.tr('ดูข้อความ','View note'),self.show_note).pack(fill='x');self.button(right,self.tr('ลบที่เลือก','Delete'),self.delete_note).pack(fill='x')
+        right=self.frame(content);right.pack(side='right',fill='y');self.label(right,self.tr('โน้ตและคำอธิบาย','Comments'),bold=True).pack(pady=5);self.notes=tk.Listbox(right,width=20,bg=self.panel,fg=self.fg,selectbackground=self.accent,bd=0,exportselection=False,font=(self.family,10));self.notes.pack(fill='both',expand=True,padx=4);self.notes.bind('<<ListboxSelect>>',self.select_note_from_list);self.notes.bind('<Double-Button-1>',lambda x:self.edit_selected_note());self.button(right,self.tr('แก้ไขโน้ต / ข้อความ','Edit note / text'),self.edit_selected_note).pack(fill='x');self.button(right,self.tr('ดูข้อความ','View note'),self.show_note).pack(fill='x');self.button(right,self.tr('ลบที่เลือก','Delete'),self.delete_note).pack(fill='x')
         center=self.frame(content,self.bg);center.pack(side='left',fill='both',expand=True,padx=4);self.canvas=tk.Canvas(center,bg='#353140' if self.dark else '#DAD6E4',highlightthickness=0);ys=ttk.Scrollbar(center,command=self.scroll);xs=ttk.Scrollbar(center,orient='horizontal',command=self.canvas.xview);self.canvas.configure(yscrollcommand=lambda a,b:(ys.set(a,b),self.schedule_visible()),xscrollcommand=xs.set);ys.pack(side='right',fill='y');xs.pack(side='bottom',fill='x');self.canvas.pack(fill='both',expand=True)
-        self.canvas.bind('<ButtonPress-1>',self.start);self.canvas.bind('<B1-Motion>',self.drag);self.canvas.bind('<ButtonRelease-1>',self.end);self.canvas.bind('<MouseWheel>',lambda ev:self.scroll('scroll',-int(ev.delta/120)*4,'units'));self.canvas.bind('<Button-4>',lambda ev:self.scroll('scroll',-4,'units'));self.canvas.bind('<Button-5>',lambda ev:self.scroll('scroll',4,'units'));self.canvas.bind('<Configure>',lambda ev:self.schedule_visible())
+        self.canvas.bind('<ButtonPress-1>',self.start);self.canvas.bind('<B1-Motion>',self.drag);self.canvas.bind('<ButtonRelease-1>',self.end);self.canvas.bind('<Double-Button-1>',self.annotation_double_click);self.canvas.bind('<Escape>',lambda ev:self.clear_annotation_selection());self.canvas.bind('<MouseWheel>',lambda ev:self.scroll('scroll',-int(ev.delta/120)*4,'units'));self.canvas.bind('<Button-4>',lambda ev:self.scroll('scroll',-4,'units'));self.canvas.bind('<Button-5>',lambda ev:self.scroll('scroll',4,'units'));self.canvas.bind('<Configure>',lambda ev:self.schedule_visible())
         self.render()
     def fit_width(self):
         self.zoom=max(.35,min(2,(self.canvas.winfo_width()-42)/self.doc[self.page].rect.width));self.render()
@@ -191,10 +194,13 @@ class Upgrade:
         if follow and not getattr(self,'trace',None) and self.continuous:
             mid=top+min(200,max(60,self.canvas.winfo_height()*.3));idx=max(0,min(len(self._layout)-1,bisect.bisect_right(self._starts,mid)-1));i=self._layout[idx][0]
             if i!=self.page:self.page=i;self.refresh_notes()
+        self.draw_annotation_selection()
     def refresh_notes(self):
         self._scrolling=True;self.pages.selection_clear(0,'end');self.pages.selection_set(self.page);self.pages.see(self.page);self._scrolling=False;self.notes.delete(0,'end');self.annots=[]
         for a in self.doc[self.page].annots() or []:
             self.annots.append(a.xref);self.notes.insert('end',f'{a.info.get("subject") or a.type[1]}  {a.info.get("content", "")[:40]}')
+        sel=self.selected_annotation()
+        if sel and sel[0]==self.page and sel[1] in self.annots:self.notes.selection_set(self.annots.index(sel[1]))
         self.pagelabel.configure(text=f'{self.page+1} / {len(self.doc)}  •  {self.zoom:.0%}'+('  *' if self.dirty else ''))
     def goto(self,i):
         if self.doc and 0<=i<len(self.doc):
@@ -203,19 +209,98 @@ class Upgrade:
             else:self._jump(i);self.refresh_notes();self.visible_pages(False)
     def pdfpoint(self,xy):
         p=self.doc[self.page];_,x,y,w,h=next(r for r in self._layout if r[0]==self.page);return fitz.Point(max(0,min(p.rect.width,(xy[0]-x)/self.zoom)),max(0,min(p.rect.height,(xy[1]-y)/self.zoom)))*p.derotation_matrix
+    def selected_annotation(self):
+        sel=getattr(self,'_annotation_selection',None)
+        if not sel or getattr(self,'_annotation_doc',None) is not self.doc or not self.doc:return None
+        i,xref=sel
+        if not 0<=i<len(self.doc):return None
+        try:
+            p=self.doc[i];a=p.load_annot(xref)
+            if a is not None:return i,xref
+        except (ValueError,RuntimeError):pass
+        return None
+    def clear_annotation_selection(self):
+        self._annotation_selection=None;self.drag_xref=None
+        self.draw_annotation_selection()
+        if getattr(self,'notes',None) and self.notes.winfo_exists():self.notes.selection_clear(0,'end')
+    def set_annotation_selection(self,i,xref):
+        self._annotation_selection=(i,xref);self._annotation_doc=self.doc
+        self.draw_annotation_selection()
+        if i==self.page and xref in self.annots:
+            self.notes.selection_clear(0,'end');self.notes.selection_set(self.annots.index(xref));self.notes.see(self.annots.index(xref))
+    def annotation_canvas_rect(self,i,r):
+        p=self.doc[i];v=fitz.Rect(r)*p.rotation_matrix
+        _,x,y,_,_=next(t for t in self._layout if t[0]==i)
+        return (x+v.x0*self.zoom,y+v.y0*self.zoom,x+v.x1*self.zoom,y+v.y1*self.zoom)
+    def annotation_handles(self,i,a):
+        if not e.resizable_annotation(a):return {}
+        x,y,xx,yy=self.annotation_canvas_rect(i,a.rect)
+        return {'nw':(x,y),'ne':(xx,y),'sw':(x,yy),'se':(xx,yy)}
+    def draw_annotation_selection(self):
+        if not getattr(self,'canvas',None) or not self.canvas.winfo_exists():return
+        self.canvas.delete('annotation_selection')
+        sel=self.selected_annotation()
+        if not sel or self.tool!='select' or self.view!='editor' or not any(t[0]==sel[0] for t in getattr(self,'_layout',[])):return
+        i,xref=sel;p=self.doc[i];a=p.load_annot(xref);coords=self.annotation_canvas_rect(i,a.rect)
+        self.canvas.create_rectangle(*coords,outline='#7C3AED',width=2,dash=(5,2),tags='annotation_selection')
+        for x,y in self.annotation_handles(i,a).values():self.canvas.create_rectangle(x-5,y-5,x+5,y+5,fill='white',outline='#7C3AED',width=2,tags='annotation_selection')
+        self.canvas.tag_raise('annotation_selection')
+    def select_note_from_list(self,ev=None):
+        if self.notes.curselection():
+            xref=self.annots[self.notes.curselection()[0]];self.select_tool('select');self.set_annotation_selection(self.page,xref)
+    def annotation_double_click(self,ev):
+        if self.tool=='select' and self.selected_annotation():
+            self.trace=[];self.drag_xref=None;self.edit_selected_note();return 'break'
+    def edit_selected_note(self):
+        if self.busy:return
+        sel=self.selected_annotation()
+        if not sel and self.notes.curselection():sel=(self.page,self.annots[self.notes.curselection()[0]])
+        if not sel:return
+        i,xref=sel;p=self.doc[i];a=p.load_annot(xref)
+        if not e.editable_annotation(a):return self.show_content(a.info.get('content') or a.type[1])
+        old=a.info.get('content','');del a,p;value=self.ask_text(self.tr('แก้ไขโน้ต / ข้อความ','Edit note / text'),old)
+        if value is not None and value.strip() and value!=old:self.apply_annotation_edit(i,xref,lambda:e.revise_annotation(self.doc[i],xref,text=value))
+    def apply_annotation_edit(self,i,xref,fn):
+        # Retain the scroll position on long PDFs, even after the live page is re-rendered.
+        v=self.canvas.yview()[0];h=self.canvas.xview()[0];self.page=i
+        self.edit(fn);self.canvas.yview_moveto(v);self.canvas.xview_moveto(h);self.set_annotation_selection(i,xref);self.schedule_visible()
     def start(self,ev):
-        xy=self.pos(ev);self.trace=[];self.drag_xref=None;self.canvas.delete('gesture')
+        xy=self.pos(ev);self.trace=[];self.drag_xref=None;self._resize_handle=None;self.canvas.delete('gesture')
+        if self.busy:return
+        # Handles may be just outside the page. Test these before ordinary hit-testing.
+        sel=self.selected_annotation()
+        if self.tool=='select' and sel and any(t[0]==sel[0] for t in self._layout):
+            i,xref=sel;p=self.doc[i];a=p.load_annot(xref)
+            for handle,(x,y) in self.annotation_handles(i,a).items():
+                if abs(xy[0]-x)<=9 and abs(xy[1]-y)<=9:
+                    self.page=i;self.refresh_notes();self.trace=[xy];self.drag_xref=xref;self._resize_handle=handle;return
         hit=next((r for r in self._layout if r[1]<=xy[0]<=r[1]+r[3] and r[2]<=xy[1]<=r[2]+r[4]),None)
-        if not hit:return
+        if not hit:self.clear_annotation_selection();return
         self.page=hit[0];self.refresh_notes();self.trace=[xy]
         if self.tool=='select':
             p=self.doc[self.page];pt=self.pdfpoint(xy)
-            for a in reversed(list(p.annots() or [])):
-                if pt in a.rect and a.info.get('subject','').startswith('REO:'):self.drag_xref=a.xref;break
+            candidates=[a for a in p.annots() or [] if e.movable_annotation(a) and pt in (a.rect+(-3/self.zoom,-3/self.zoom,3/self.zoom,3/self.zoom))]
+            if candidates:
+                # Prefer the already-selected item, then topmost annotation.
+                a=next((a for a in candidates if sel==(self.page,a.xref)),candidates[-1]);self.drag_xref=a.xref;self.set_annotation_selection(self.page,a.xref)
+                self.status.set(self.tr('ลากเพื่อย้าย • ดับเบิลคลิกเพื่อแก้โน้ต • ลากมุมเพื่อปรับขนาด','Drag to move • Double-click to edit note • Drag corners to resize'))
+            else:self.clear_annotation_selection()
+    def target_annotation_rect(self,a,b):
+        p=self.doc[self.page];r=fitz.Rect(p.load_annot(self.drag_xref).rect);bounds=p.rect*p.derotation_matrix
+        if not self._resize_handle:
+            dx=max(bounds.x0-r.x0,min(bounds.x1-r.x1,b.x-a.x));dy=max(bounds.y0-r.y0,min(bounds.y1-r.y1,b.y-a.y));return r+(dx,dy,dx,dy)
+        # Resize in screen orientation, so corner handles behave correctly on rotated pages.
+        view=r*p.rotation_matrix;delta=b*p.rotation_matrix-a*p.rotation_matrix;handle=self._resize_handle
+        if 'w' in handle:view.x0=max(0,min(view.x1-24,view.x0+delta.x))
+        else:view.x1=min(p.rect.width,max(view.x0+24,view.x1+delta.x))
+        if 'n' in handle:view.y0=max(0,min(view.y1-24,view.y0+delta.y))
+        else:view.y1=min(p.rect.height,max(view.y0+24,view.y1+delta.y))
+        return view*p.derotation_matrix
     def drag(self,ev):
         if not getattr(self,'trace',None):return
         if self.tool=='select' and self.drag_xref:
-            self.trace.append(self.pos(ev));self.canvas.delete('gesture');x,y=self.trace[0];xx,yy=self.trace[-1];self.canvas.create_line(x,y,xx,yy,fill='#A78BFA',width=3,arrow='last',tags='gesture')
+            self.trace.append(self.pos(ev));self.canvas.delete('gesture');a,b=[self.pdfpoint(x) for x in (self.trace[0],self.trace[-1])];r=self.target_annotation_rect(a,b)
+            self.canvas.create_rectangle(*self.annotation_canvas_rect(self.page,r),outline='#7C3AED',width=3,dash=(4,2),tags='gesture')
         else:super().drag(ev)
     def end(self,ev):
         if not getattr(self,'trace',None):return
@@ -223,10 +308,12 @@ class Upgrade:
         if t not in ('select','note','text','signature'):return super().end(ev)
         self.trace=[];self.canvas.delete('gesture');a,b=[self.pdfpoint(x) for x in (coords[0],coords[-1])];r=fitz.Rect(a,b);r.normalize()
         if t=='select':
-            if self.drag_xref and abs(a-b)>2:
-                p=self.doc[self.page];r=p.load_annot(self.drag_xref).rect;bounds=p.rect*p.derotation_matrix;dx=max(bounds.x0-r.x0,min(bounds.x1-r.x1,b.x-a.x));dy=max(bounds.y0-r.y0,min(bounds.y1-r.y1,b.y-a.y));self.edit(lambda:e.move_overlay(self.doc[self.page],self.drag_xref,dx,dy))
-            elif self.drag_xref:
-                p=self.doc[self.page];annot=p.load_annot(self.drag_xref);self.show_content(annot.info.get('content',''))
+            xref=self.drag_xref;i=self.page
+            if xref and abs(a-b)>2:
+                p=self.doc[i];old=fitz.Rect(p.load_annot(xref).rect);del p;target=self.target_annotation_rect(a,b)
+                if self._resize_handle:self.apply_annotation_edit(i,xref,lambda:e.revise_annotation(self.doc[i],xref,rect=target))
+                else:self.apply_annotation_edit(i,xref,lambda:e.move_annotation(self.doc[i],xref,target.x0-old.x0,target.y0-old.y0))
+            self.drag_xref=None;self._resize_handle=None
             return
         if r.width<15 or r.height<15:
             viewpt=a*self.doc[self.page].rotation_matrix

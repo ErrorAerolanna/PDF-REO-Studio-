@@ -6,7 +6,7 @@ import os, sys, threading, tempfile, traceback
 import fitz
 from PIL import Image, ImageTk, ImageOps
 import engine as e
-APP='PDF REO Studio'; VERSION='0.4.0'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
+APP='PDF REO Studio'; VERSION='0.4.1'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
 PALETTE=['#FDE047','#FB923C','#F472B6','#C084FC','#60A5FA','#4ADE80','#22D3EE','#F87171','#A78BFA','#FFFFFF','#111111','#2563EB','#16A34A','#DC2626','#F59E0B','#64748B']
 TOOLS=[('select','เลือก'),('highlight','ไฮไลต์'),('pen','ปากกา'),('note','โน้ต'),('underline','ขีดใต้'),('strike','ขีดฆ่า'),('text','ข้อความ'),('rect','สี่เหลี่ยม'),('ellipse','วงกลม'),('arrow','ลูกศร'),('redact','ปกปิด'),('erase','ลบ Annotation')]
 class BaseStudio(tk.Tk):
@@ -382,8 +382,12 @@ def self_test(mode,log):
                 app.rotate(90);app.rotate(90);assert app.doc[0].rotation==180
                 app.rotate(-90);app.rotate(-90);assert app.doc[0].rotation==0
                 app.edit(lambda:e.overlay(app.doc[0],fitz.Rect(45,240,300,330),'ตรวจสอบเอกสาร','note'))
+                page=app.doc[0];note=next(a.xref for a in page.annots() if a.info.get('subject')=='REO:note');del page
+                app.edit(lambda:e.revise_annotation(app.doc[0],note,fitz.Rect(65,255,340,365),'แก้ไขโน้ตภาษาไทย'))
+                app.edit(lambda:e.move_annotation(app.doc[0],note,10,10))
                 e.save_verified(app.doc,tmp/'verified.pdf')
-                with fitz.open(tmp/'verified.pdf') as checked:assert any(a.info.get('subject')=='REO:note' for a in checked[0].annots())
+                with fitz.open(tmp/'verified.pdf') as checked:
+                    page=checked[0];annot=page.load_annot(note);assert annot.info.get('content')=='แก้ไขโน้ตภาษาไทย' and abs(annot.rect.x0-75)<.1;del annot,page
                 from exports import export_word, export_tables
                 export_word(app.snapshot(),tmp/'editable.docx')
                 with fitz.open() as table_doc:
