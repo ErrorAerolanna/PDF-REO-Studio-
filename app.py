@@ -6,10 +6,10 @@ import os, sys, threading, tempfile, traceback
 import fitz
 from PIL import Image, ImageTk, ImageOps
 import engine as e
-APP='PDF REO Studio'; VERSION='0.1.0'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
+APP='PDF REO Studio'; VERSION='0.3.0'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
 PALETTE=['#FDE047','#FB923C','#F472B6','#C084FC','#60A5FA','#4ADE80','#22D3EE','#F87171','#A78BFA','#FFFFFF','#111111','#2563EB','#16A34A','#DC2626','#F59E0B','#64748B']
 TOOLS=[('select','เลือก'),('highlight','ไฮไลต์'),('pen','ปากกา'),('note','โน้ต'),('underline','ขีดใต้'),('strike','ขีดฆ่า'),('text','ข้อความ'),('rect','สี่เหลี่ยม'),('ellipse','วงกลม'),('arrow','ลูกศร'),('redact','ปกปิด'),('erase','ลบ Annotation')]
-class Studio(tk.Tk):
+class BaseStudio(tk.Tk):
     def __init__(self):
         super().__init__(); self.title(f'{APP}  |  Government Edition  ·  BETA'); self.geometry('1440x900'); self.minsize(1030,650)
         self.pref=Path(os.getenv('LOCALAPPDATA',str(Path.home()/'.local/share')))/'PDF REO Studio'; self.pref.mkdir(parents=True,exist_ok=True)
@@ -26,10 +26,10 @@ class Studio(tk.Tk):
     def build(self):
         for c in self.winfo_children(): c.destroy()
         self.bg,self.panel,self.fg,self.muted,self.edge,self.hover=('#181622','#211D30','#F4F1FC','#B6AEC7','#3A324D','#332A48') if self.dark else ('#F6F4FB','#FFFFFF','#262039','#635B73','#E3DDEF','#EDE6FC')
-        self.accent='#7C3AED'; self.configure(bg=self.bg); self.option_add('*Font','{Segoe UI} 11'); self.option_add('*tearOff',False)
+        self.accent='#7C3AED'; self.configure(bg=self.bg); self.option_add('*Font',f'{{{getattr(self,"family","Segoe UI")}}} 11'); self.option_add('*tearOff',False)
         style=ttk.Style(self); style.theme_use('clam'); style.configure('TCombobox',fieldbackground=self.panel,background=self.panel,foreground=self.fg); style.configure('TProgressbar',background=self.accent,troughcolor=self.edge)
         side=self.frame(self,self.panel); side.pack(side='left',fill='y'); side.configure(width=224); side.pack_propagate(False)
-        icon=Image.open(e.ROOT/'assets/app.png'); icon.thumbnail((53,53)); self.brand=ImageTk.PhotoImage(icon)
+        icon=Image.open(e.ROOT/'assets'/('app_dark.png' if self.dark else 'app.png')); icon.thumbnail((53,53)); self.brand=ImageTk.PhotoImage(icon)
         head=self.frame(side); head.pack(fill='x',padx=15,pady=(22,12)); tk.Label(head,image=self.brand,bg=self.panel).pack(side='left'); self.label(head,'PDF REO\nStudio',size=17,bold=True).pack(side='left',padx=8)
         self.label(side,'GOVERNMENT EDITION',size=9,fg=self.muted).pack(anchor='w',padx=18,pady=(0,20))
         for title,cmd in [('⌂   หน้าหลัก',self.home),('▤   เปิด / แก้ไข PDF',self.open),('＋   รวม PDF',self.merge),('✂   แยก PDF',self.split),('▧   จัดเรียงหน้า',self.organize),('⇄   แปลงไฟล์',self.convert),('✎   ตราประทับ / ลายเซ็น',self.stamps),('▣   ความปลอดภัย',self.security),('◎   OCR ภาษาไทย',self.ocr),('♫   อ่านออกเสียง',self.reader)]: self.button(side,title,cmd,anchor='w').pack(fill='x',padx=12,pady=3)
@@ -192,13 +192,13 @@ class Studio(tk.Tk):
         else:self.canvas.create_rectangle(x,y,xx,yy,outline=self.ink,width=2,dash=(4,2),tags='gesture')
     def checkpoint(self):
         # Bound history by snapshot count and total memory.
-        snap=(self.doc.tobytes(garbage=3,deflate=True),self.page);self.undo.append(snap);self.redo=[]
+        snap=(self.doc.tobytes(garbage=0,deflate=True),self.page);self.undo.append(snap);self.redo=[]
         while len(self.undo)>12 or (len(self.undo)>1 and sum(len(s[0]) for s in self.undo)>100*1024*1024):self.undo.pop(0)
     def restore(self,redo):
         if not self.doc or self.busy or self.view!='editor':return
         src,dst=(self.redo,self.undo) if redo else (self.undo,self.redo)
         if not src:return
-        dst.append((self.doc.tobytes(garbage=3,deflate=True),self.page));data,i=src.pop();self.doc.close();self.doc=fitz.open(stream=data,filetype='pdf');self.page=min(i,len(self.doc)-1);self.dirty=True;self.render()
+        dst.append((self.doc.tobytes(garbage=0,deflate=True),self.page));data,i=src.pop();self.doc.close();self.doc=fitz.open(stream=data,filetype='pdf');self.page=min(i,len(self.doc)-1);self.dirty=True;self.render()
     def edit(self,fn):
         self.checkpoint()
         try:fn();self.dirty=True;self.render()
@@ -345,6 +345,11 @@ class Studio(tk.Tk):
                     self.doc.close()
                 self.doc = None
             self.destroy()
+from studio_upgrade import Upgrade
+from polish import Polish
+class Studio(Polish, Upgrade, BaseStudio):
+    pass
+
 def self_test(mode,log):
     try:
         with tempfile.TemporaryDirectory() as temp:
@@ -365,7 +370,25 @@ def self_test(mode,log):
                 app.theme()
                 app.update()
                 app.theme()
+                for ribbon in ('home','pages','read','annotate'):
+                    app.ribbon_switch(ribbon);app.update()
+                app.rotate(90);app.rotate(90);assert app.doc[0].rotation==180
+                app.rotate(-90);app.rotate(-90);assert app.doc[0].rotation==0
+                app.edit(lambda:e.overlay(app.doc[0],fitz.Rect(45,240,300,330),'ตรวจสอบเอกสาร','note'))
+                e.save_verified(app.doc,tmp/'verified.pdf')
+                with fitz.open(tmp/'verified.pdf') as checked:assert any(a.info.get('subject')=='REO:note' for a in checked[0].annots())
+                from exports import export_word, export_tables
+                export_word(app.snapshot(),tmp/'editable.docx')
+                with fitz.open() as table_doc:
+                    table_page=table_doc.new_page()
+                    for x in (40,140,240):table_page.draw_line((x,40),(x,100))
+                    for y in (40,70,100):table_page.draw_line((40,y),(240,y))
+                    table_page.insert_text((45,60),'Item');table_page.insert_text((145,60),'Count');table_page.insert_text((45,90),'Paper');table_page.insert_text((145,90),'5')
+                    export_tables(table_doc.tobytes(),tmp/'table.xlsx')
+                assert (tmp/'editable.docx').stat().st_size>0 and (tmp/'table.xlsx').stat().st_size>0
+                app.dirty=False
             finally:
+                app.dirty=False
                 app.quit_app()
             assert app.doc is None, 'PDF document was not released'
         Path(log).write_text('PASS',encoding='utf-8');return 0
@@ -373,4 +396,4 @@ def self_test(mode,log):
         Path(log).write_text(traceback.format_exc(),encoding='utf-8');return 1
 if __name__=='__main__':
     if len(sys.argv)==4 and sys.argv[1]=='--self-test':sys.exit(self_test(sys.argv[2],sys.argv[3]))
-    Studio().mainloop()
+    app=Studio();app.splash();app.mainloop()

@@ -11,6 +11,12 @@ Run $python @('-m','pip','install','--upgrade','pip')
 $req=if($CoreOnly){'requirements.txt'}else{'requirements-full.txt'}
 Run $python @('-m','pip','install','-r',$req,'pyinstaller>=6.11,<7','pytest','pip-licenses')
 Run $python @('-m','pytest','-q','tests')
+# IBM Plex Sans Thai (OFL); fonts are acquired at build time, not a separate user install.
+$fonts=Join-Path (Get-Location) 'assets\fonts'
+New-Item -ItemType Directory -Force $fonts | Out-Null
+foreach($name in @('IBMPlexSansThai-Regular.ttf','IBMPlexSansThai-Bold.ttf','OFL.txt')) {
+  Invoke-WebRequest "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexsansthai/$name" -OutFile (Join-Path $fonts $name)
+}
 $argsPy=@('-m','PyInstaller','--noconfirm','--clean','--onedir','--windowed','--name','PDF_REO_Studio','--icon','assets/app.ico','--add-data','assets;assets')
 if (!$CoreOnly) {
   $vendor=Join-Path (Get-Location) 'vendor\tesseract'
@@ -43,11 +49,11 @@ $mode=if($CoreOnly){'core'}else{'full'}
 $exe=(Resolve-Path 'dist\PDF_REO_Studio\PDF_REO_Studio.exe').Path
 $proc=Start-Process $exe -ArgumentList "--self-test $mode `"$testFile`"" -Wait -PassThru
 if ($proc.ExitCode -ne 0 -or !(Test-Path $testFile) -or (Get-Content $testFile -Raw) -notmatch '^PASS') { if(Test-Path $testFile){Get-Content $testFile}; throw 'Frozen self-test failed' }
-$dist='dist\PDF_REO_Studio'; Copy-Item README_TH.md,THIRD_PARTY.md "$dist\"; if(Test-Path LICENSE){Copy-Item LICENSE "$dist\"}
+$dist='dist\PDF_REO_Studio'; Copy-Item README_TH.md,THIRD_PARTY.md,RELEASE_030.md "$dist\"; if(Test-Path LICENSE){Copy-Item LICENSE "$dist\"}
 & $python -m piplicenses --with-license-file --format=plain | Out-File "$dist\THIRD_PARTY_LICENSES.txt" -Encoding utf8
 if ($LASTEXITCODE -ne 0) { throw 'License inventory failed' }
 # Include source for review / AGPL compliance support.
-$source=@('app.py','engine.py','requirements.txt','requirements-full.txt','README_TH.md','THIRD_PARTY.md','installer','assets','tests','.github','BUILD_WINDOWS.bat','RUN_DEV.bat'); if(Test-Path LICENSE){$source+='LICENSE'}
+$source=@('app.py','engine.py','studio_upgrade.py','polish.py','exports.py','requirements.txt','requirements-full.txt','README_TH.md','THIRD_PARTY.md','RELEASE_030.md','installer','assets','tests','.github','BUILD_WINDOWS.bat','RUN_DEV.bat'); if(Test-Path LICENSE){$source+='LICENSE'}
 Compress-Archive -Path $source -DestinationPath "$dist\source.zip" -Force
 $iscc=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
 if (!(Test-Path $iscc)) { $iscc=Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe' }

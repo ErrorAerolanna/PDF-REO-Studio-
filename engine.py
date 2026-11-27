@@ -116,6 +116,7 @@ def annotate(page,tool,rect,hexcode='#FACC15',opacity=.45,width=2,text='',points
     a.set_colors(stroke=c); a.set_opacity(opacity if tool=='highlight' else 1)
     if tool in ('pen','rect','ellipse','arrow'): a.set_border(width=width)
     a.update()
+    page.parent.reload_page(page)
 
 def ocr_exe():
     p=ROOT/'vendor'/'tesseract'/'tesseract.exe'
@@ -138,3 +139,106 @@ def ocr(path,out=None,lang='tha+eng',dpi=300):
                 with fitz.open(base.with_suffix('.pdf')) as x: result.insert_pdf(x)
         if out: save(result,out)
     return '\n\n'.join(texts)
+
+# V0.2: validate edited PDFs against the live document, including annotation appearances.
+import hashlib
+
+def fingerprint(doc):
+    result=[]
+    for page in doc:
+        scale=min(.65,700/max(page.rect.width,page.rect.height))
+        pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False,annots=True)
+        result.append((tuple(page.rect),page.rotation,pix.width,pix.height,hashlib.sha256(pix.samples).hexdigest()))
+    return result
+
+def save_verified(doc,path):
+    target=fresh(path); expected=fingerprint(doc)
+    fd,tmp=tempfile.mkstemp(suffix='.pdf',dir=target.parent);os.close(fd)
+    try:
+        # Avoid aggressive object merging; preserve original page and annotation streams.
+        snapshot=doc.tobytes(garbage=0,deflate=False,encryption=fitz.PDF_ENCRYPT_NONE)
+        with fitz.open(stream=snapshot,filetype='pdf') as copied:
+            copied.save(tmp,garbage=0,deflate=True,encryption=fitz.PDF_ENCRYPT_NONE)
+        with fitz.open(tmp) as check:
+            if fingerprint(check)!=expected: raise RuntimeError('Saved PDF differs from preview. Original and edits are retained; no output published.')
+        fresh(target);os.replace(tmp,target);return target
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+
+def overlay(page,rect,text='',kind='text',hexcode='#202020',size=15,image_path=None):
+    """Create a movable PDF stamp with a custom vector/image appearance and Unicode note metadata."""
+    d=page.parent; index=page.number; r=fitz.Rect(rect);r.normalize()
+    if r.width<12 or r.height<12:raise ValueError('Please draw a larger box')
+    with fitz.open() as src:
+        rot=page.rotation; w,h=(r.height,r.width) if rot in (90,270) else (r.width,r.height)
+        op=src.new_page(width=w,height=h)
+        if kind=='note':
+            op.draw_rect(op.rect,fill=(1,.96,.70),color=(.72,.58,.17),width=1)
+        if image_path:op.insert_image(op.rect,filename=str(image_path),keep_proportion=True)
+        else:text_box(op,op.rect+(5,5,-5,-5),text,hexcode,size)
+        scratch=d.new_page(width=r.width,height=r.height)
+        form=scratch.show_pdf_page(scratch.rect,src,0,rotate=rot)
+        xobjs=scratch.get_xobjects(); wrapper=next((x[0] for x in xobjs if x[2]==0),form)
+        d.delete_page(-1); p=d[index]
+        # Raw annotation object: never schedule a default APPROVED stamp appearance regeneration.
+        x=d.get_new_xref();pdfrect=r * ~p.transformation_matrix
+        bounds=' '.join(str(v) for v in pdfrect)
+        d.update_object(x,f'<< /Type /Annot /Subtype /Stamp /Name /REO /Rect [{bounds}] /P {p.xref} 0 R /F 4 /AP << /N {wrapper} 0 R >> /Contents {fitz.get_pdf_str(text or "Signature / image")} /Subj {fitz.get_pdf_str("REO:"+kind)} /T (PDF REO Studio) >>')
+        typ,arr=d.xref_get_key(p.xref,'Annots')
+        if typ=='xref':
+            ax=int(arr.split()[0]);arr=d.xref_object(ax);d.update_object(ax,arr.strip()[:-1]+f' {x} 0 R ]')
+        elif typ=='array':d.xref_set_key(p.xref,'Annots',arr.strip()[:-1]+f' {x} 0 R ]')
+        else:d.xref_set_key(p.xref,'Annots',f'[{x} 0 R]')
+        d.reload_page(p)
+        return x
+
+def move_overlay(page,xref,dx,dy):
+    a=page.load_annot(xref)
+    if not a.info.get('subject','').startswith('REO:'):raise ValueError('Only REO notes, text and images can be moved')
+    r=(a.rect+(dx,dy,dx,dy))*~page.transformation_matrix
+    d=page.parent;d.xref_set_key(xref,'Rect','['+' '.join(str(v) for v in r)+']');d.reload_page(page)
+
+def ocr_snapshot(data,indices,dpi=300,lang='tha+eng',out=None):
+    """OCR chosen pages of current edited snapshot, not a separately selected source."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path=Path(tmp)/'selection.pdf'
+        with fitz.open(stream=data,filetype='pdf') as src,fitz.open() as selected:
+            for i in indices:selected.insert_pdf(src,from_page=i,to_page=i)
+            selected.save(path)
+        return ocr(path,out,lang,dpi)
+
+def compress_to_target(path,out,target_bytes):
+    """Try progressively stronger image compression on independent copies; never promise a target."""
+    fresh(out)
+    if target_bytes<=0:raise ValueError('Invalid target size')
+    with tempfile.TemporaryDirectory() as tmp:
+        best=None
+        for n,(dpi,quality) in enumerate([(0,0),(180,82),(150,72),(120,62),(96,48),(72,35)]):
+            candidate=Path(tmp)/f'candidate{n}.pdf'
+            with open_pdf(path) as d:
+                if dpi:d.rewrite_images(dpi_threshold=dpi+20,dpi_target=dpi,quality=quality,lossy=True,lossless=True,bitonal=False)
+                d.save(candidate,garbage=3,deflate=True,use_objstms=1)
+            if best is None or candidate.stat().st_size<best.stat().st_size:best=candidate
+            if best.stat().st_size<=target_bytes:break
+        with open_pdf(best) as check,open_pdf(path) as original:
+            if len(check)!=len(original):raise RuntimeError('Page count mismatch')
+        with open_pdf(best) as check:save_verified(check,out)
+    size=Path(out).stat().st_size
+    return size,size<=target_bytes
+
+def compare_text(path1,path2):
+    import difflib
+    with open_pdf(path1) as a,open_pdf(path2) as b:
+        aa=[f'[Page {i+1}]\n'+p.get_text(sort=True) for i,p in enumerate(a)];bb=[f'[Page {i+1}]\n'+p.get_text(sort=True) for i,p in enumerate(b)]
+    if not ''.join(x.split(']\n',1)[-1] for x in aa+bb).strip():raise ValueError('No searchable text. OCR both documents first.')
+    return '\n'.join(difflib.unified_diff('\n'.join(aa).splitlines(),'\n'.join(bb).splitlines(),fromfile=Path(path1).name,tofile=Path(path2).name,lineterm='')) or 'No difference in extracted text (layout and images not compared).'
+
+def office_to_pdf(path,out):
+    fresh(out);exe=shutil.which('soffice') or shutil.which('libreoffice')
+    if not exe and sys.platform=='win32':
+        p=Path(os.environ.get('ProgramFiles','C:/Program Files'))/'LibreOffice/program/soffice.exe';exe=str(p) if p.exists() else None
+    if not exe:raise RuntimeError('LibreOffice not found. Install LibreOffice to enable Office to PDF conversion.')
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp);profile=(root/'profile').as_uri();proc=subprocess.run([exe,'-env:UserInstallation='+profile,'--headless','--convert-to','pdf','--outdir',tmp,str(Path(path).resolve())],capture_output=True,timeout=180,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));res=root/(Path(path).stem+'.pdf')
+        if proc.returncode or not res.exists():raise RuntimeError('Office conversion failed: '+proc.stderr.decode('utf-8','replace'))
+        with open_pdf(res) as d:return save_verified(d,out)

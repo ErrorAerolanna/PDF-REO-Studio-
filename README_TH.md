@@ -1,45 +1,49 @@
-# PDF REO Studio — Government Edition 0.1.0 Beta
+# อัปเดตล่าสุด 0.3.0
 
-โปรแกรม Desktop สำหรับ Windows 10/11 x64 • UI ภาษาไทย/อังกฤษบางส่วน • Modern Violet Dark/Light • Offline-first
+อ่าน [RELEASE_030.md](RELEASE_030.md) ก่อนติดตั้ง รุ่นนี้รวม v0.2.0 และ v0.2.1 แล้ว ไม่ต้องติดตั้งแยก
 
-**สถานะ:** ซอร์สโค้ดทำงานจริง มีการทดสอบ Python/PDF engine และ GUI บน Linux/Xvfb แล้ว ไม่ใช่ไฟล์ติดตั้ง Windows ที่ทดสอบสำเร็จแล้ว ตัวติดตั้ง Windows จะถูกสร้างเมื่อสั่ง build และผ่าน frozen smoke test บน Windows เท่านั้น Full edition (โมเดลเสียงและ OCR ที่ bundle) ยังไม่ได้ทดสอบจริงบน Windows
+---
 
-## วิธีที่ 1 — สร้าง Setup.exe โดยไม่ต้องลงเครื่องมือพัฒนาบนคอมของคุณ (GitHub Actions)
-1. แตก ZIP ให้ได้โฟลเดอร์โปรเจกต์ที่มี app.py และ .github/workflows/windows.yml
-2. สร้าง repository ของคุณเองใน GitHub (แนะนำ private ระหว่างทดสอบ) แล้วอัปโหลดไฟล์และโฟลเดอร์ทั้งหมด **รวม .github**; ใช้ git push จะง่ายกว่าอัปโหลดทางเว็บ
-3. ไปแท็บ Actions → Build Windows installer → Run workflow → เลือก core_only = false สำหรับ Full; true สำหรับทดสอบรุ่นหลักก่อน
-4. เมื่อ workflow สำเร็จ (สีเขียว) เปิด run นั้น แล้วดาวน์โหลด Artifact: PDF-REO-Studio-Windows แตก ZIP จะพบ PDF_REO_Studio_Setup_x64_full.exe หรือ _core.exe
-5. เปิด Setup.exe บน Windows และทดลองเอกสารที่ไม่สำคัญก่อน โปรแกรมยังไม่มีลายเซ็นดิจิทัล Windows อาจขึ้นคำเตือน SmartScreen ให้ตรวจสอบว่าเป็นไฟล์จาก workflow ของคุณเองก่อนใช้งาน
+# PDF REO Studio 0.2.1 Beta — Government Edition
 
-ไม่มีการอัปโหลดไฟล์ PDF ในการ Build นี้ อย่าอัปโหลดเอกสารงานราชการเข้า repository
+รุ่นอัปเกรดจาก 0.1.0 พร้อม Windows hotfix เดิม • Windows 10/11 x64 • Modern Violet • Offline-first
 
-## วิธีที่ 2 — Build บน Windows เอง
-- ใช้ Python 3.12 x64 (https://www.python.org/downloads/windows/) และ Inno Setup 6 รุ่นล่าสุด (https://jrsoftware.org/isdl.php) **เฉพาะเครื่องที่ใช้สร้าง Setup**
-- แตก ZIP ไปยังโฟลเดอร์ที่มีสิทธิ์เขียน เช่น C:\REOStudio
-- ดับเบิลคลิก BUILD_WINDOWS.bat (Full; อาจต้องสิทธิ์ administrator เพื่อให้ Tesseract installer ทำงานครั้งแรก) ต้องมีอินเทอร์เน็ตขณะ Build
-- หากต้องการ Core: เปิด PowerShell แล้วใช้ `powershell -ExecutionPolicy Bypass -File installer\build.ps1 -CoreOnly`
-- เมื่อ Build และ self-test สำเร็จ ตัวติดตั้งอยู่ใน installer\output\
-- หาก Full Build ไม่ผ่าน ให้ดูข้อความ error; อย่าถือว่า Core มี OCR/เสียงที่ bundle แล้ว
-- Tesseract Windows 5.5.0 ดาวน์โหลดจาก GitHub release ที่ระบุ checksum ไว้ หากเครื่องมี Tesseract ใน Program Files อยู่แล้วจะใช้ชุดนั้นแทน โมเดล OCR tha/eng ดาวน์โหลดจาก tessdata_best; ยังไม่ได้ pin commit โมเดล ตรวจสอบแหล่งก่อนแจกจ่าย
-- PyInstaller รวม Python, Tk, PyMuPDF, Pillow และสำหรับ Full รวม Tesseract พร้อมภาษาไทย/อังกฤษ + PyThaiTTS และ dependencies. ผู้ใช้ปลายทางไม่ควรต้องติดตั้ง Python/OCR แยกเมื่อ Full build ผ่านและตรวจสอบบนเครื่องสะอาดแล้ว
+## อัปเดต GitHub เดิม
+1. แตก ZIP แล้วเปิดโฟลเดอร์ที่มี app.py, engine.py, studio_upgrade.py, assets, installer, tests (ชุด GitHub Update อยู่ระดับบนสุด; Full Source อยู่ใน PDF_REO_Studio)
+2. ไป repository เดิม → Code → Add file → Upload files. ลาก **ไฟล์และโฟลเดอร์ด้านใน** ทั้งหมดไปวางที่ root (ไม่ใช่ ZIP หรือโฟลเดอร์ครอบ) ยอมรับการแทนที่ชื่อเดิม. Workflow `.github/workflows/windows.yml` เดิมใช้ได้ ไม่ต้องสร้างใหม่.
+3. Commit changes ด้วยข้อความ `Upgrade PDF REO Studio v0.2.1`. ตรวจว่า app.py, engine.py และ studio_upgrade.py อยู่ระดับเดียวกัน และ installer/build.ps1, installer/PDF_REO_Studio.iss และ assets/app_dark.png เป็นไฟล์รุ่นใหม่.
+4. Actions → Build Windows installer → Run workflow → main; ไม่ติ๊ก core_only เพื่อรวม OCR/เสียง. อย่าใช้ Re-run jobs ของ commit เก่า.
+5. ถ้าสีเขียว เปิด Summary → Artifacts → ดาวน์โหลด PDF-REO-Studio-Windows. แตก ZIP จะได้ PDF_REO_Studio_0.2.1_Setup_x64_full.exe. ปิดแอปเดิมก่อนติดตั้งทับ ไม่ต้องถอนรุ่นเดิม; ชื่อและ AppId เดิม. ทดสอบไฟล์สำเนาที่ไม่สำคัญก่อน. หากสีแดง ส่ง Log Build and smoke test.
 
-## ทดลองซอร์สแบบเร็ว
-ติดตั้ง Python 3.12 x64 จากนั้นดับเบิลคลิก RUN_DEV.bat (Core) ใช้อินเทอร์เน็ตครั้งแรกเพื่อติดตั้ง dependencies; OCR ต้องมี tesseract ใน PATH หรือ vendor/tesseract; เสียงต้องติดตั้ง requirements-full.txt เพิ่มใน venv
+## สิ่งที่ต้องติดตั้งเพิ่ม (AI และ Office เท่านั้น)
+- Ollama Windows: https://ollama.com/download/windows ; CMD: `ollama pull qwen3:4b` แล้ว `ollama run qwen3:4b` เพื่อทดลอง. เปิด Ollama ขณะใช้ AI. ไม่ต้อง API key; ติดต่อเฉพาะ 127.0.0.1:11434 ไม่ใช้ Cloud จากแอป. อนุญาตเฉพาะ qwen3 โมเดล local ที่กำหนด. Local model ยังต้องทดสอบบนเครื่องจริง; อ่านนโยบายหน่วยงานก่อนใช้ข้อมูลจริง. ตั้งค่า model/group ในเมนู Settings.
+- LibreOffice (ทางเลือก): https://www.libreoffice.org/download/download-libreoffice/ ; สำหรับ Word/Excel/PPT → PDF เท่านั้น. ไม่รวมใน Setup. ไม่ต้องติดตั้งถ้าไม่ใช้.
+- Full Setup รวม Python, PDF engine, Tesseract tha/eng, PyThaiTTS และฟอนต์ IBM Plex Sans Thai ที่ build ดาวน์โหลดจาก Google Fonts พร้อม OFL. Windows private font registration ยังไม่ได้ทดสอบจริง. fallback: Noto Sans Thai / Leelawadee UI / Segoe UI.
 
-## วิธีใช้ Editor
-เปิด PDF → เลือกเครื่องมือ → เลือกสีจาก 16 สีหรือกำหนดเอง → ลากกรอบครอบข้อความหรือวาดปากกา → บันทึกสำเนาเป็นชื่อใหม่
-- โน้ต: เลือกโน้ต แล้วคลิกตำแหน่งบนหน้า พิมพ์ข้อความ ดับเบิลคลิกในรายการ Annotations เพื่ออ่าน
-- ลบ Annotation: คลิกบน annotation หรือเลือกจากรายการด้านขวาแล้วลบ ไม่ใช่การลบข้อความเดิม
-- Ctrl+Z / Ctrl+Y: ย้อนกลับและทำซ้ำ (เก็บ snapshot สูงสุด 12 รายการ/ประมาณ 100 MB ยกเว้น snapshot เดียวที่มีขนาดใหญ่)
-- Ctrl+O เปิดไฟล์, Ctrl+S บันทึกสำเนา (ไม่ทับต้นฉบับ)
-- ตราประทับ ลายน้ำข้อความ และลายเซ็นภาพใช้ตำแหน่งคงที่ใน Beta; ไม่ใช่ Digital Signature ตามใบรับรอง
-- ปกปิดข้อมูล (Redact) ลบเนื้อหาบริเวณที่เลือกจริง แต่ต้องตรวจสอบผลและ metadata/ไฟล์แนบอื่นก่อนเผยแพร่ ไม่ใช่ระบบ sanitize เอกสารทั้งหมด
-- PDF ที่เข้ารหัส: โปรแกรมแจ้งเตือนก่อนเปิดแก้ไข; สำเนาจะไม่เข้ารหัส ให้ตั้งรหัสใหม่ในเมนูความปลอดภัย
-- OCR สร้างเอกสารใหม่จากภาพ 300 DPI และ text layer; ลิงก์ ฟอร์ม โครงสร้างและลายเซ็นดิจิทัลเดิมอาจหาย หลีกเลี่ยง OCR เอกสารที่ต้องรักษาโครงสร้างเดิม
-- Thai Reader: ดึงข้อความหน้าปัจจุบันหรือทั้งหมด ปรับแก้ได้ก่อนอ่านและส่งออก WAV, จำกัด 12,000 อักขระต่อครั้ง; Full ใช้โมเดล offline MakHam Paradee หนึ่งเสียง ไม่ใช่เสียงที่ได้รับการยืนยันคุณภาพภาษาไทยจริงบน Windows แล้ว
+## การใช้งานใหม่
+- Merge/Split: เลือกไฟล์ → พรีวิวทีละหน้า → จัดลำดับหรือใส่ช่วงหน้า → บันทึก. ยังไม่ใช่หน้ากริด thumbnail แบบ iLovePDF.
+- Editor: เลื่อนหน้าแนวตั้งต่อเนื่อง, เลือกเลขหน้า, Fit, Zoom. ปุ่มหมุน ±90° อยู่ถาวร. จัดหน้ามีพรีวิว หมุนซ้ำ ลบ ย้าย เพิ่มหน้าว่าง แทรก PDF หลังหน้าปัจจุบัน.
+- Note/Text/Image: เลือกเครื่องมือ ลากกรอบขนาดเหมาะสม พิมพ์หลายบรรทัดหรือเลือกรูป. กล่องโน้ตแสดงบน PDF; ใช้ Select/Move ลากย้าย หรือคลิกอ่าน. เป็น Stamp Annotation ที่สร้าง appearance เองและไม่ใช่ digital signature. ใช้ Undo/Redo ตามเดิม. แทรกภาพลายเซ็นจากไฟล์หรือคลังที่นำเข้าเอง (จัดเก็บใน LocalAppData ไม่ได้เข้ารหัส).
+- Save as PDF: เลือกชื่อใหม่. ตรวจภาพ render ทุกหน้าของสำเนาที่เปิดกลับเทียบเอกสารในหน่วยความจำก่อนเผยแพร่ไฟล์; ถ้าไม่ตรงจะรายงาน error และคงงานแก้ไขไว้. ไม่ใช่การตรวจความสมบูรณ์ของ PDF ทุกมาตรฐาน. สำเนา Editor ไม่เข้ารหัสตามคำเตือนเดิม; ตั้งรหัสใหม่ภายหลังได้.
+- Extract text: เปิดหน้าต่างอ่านข้อความก่อน คัดลอกหรือ Export UTF-8 TXT เฉพาะเมื่อสั่ง. OCR: เริ่มหน้าปัจจุบันจากเอกสารที่เปิดอยู่; เลือกทุกหน้าได้. OCR PDF ค้นหาได้เป็นภาพพร้อม text layer; สูญเสียโครงสร้าง ลิงก์ ฟอร์ม และลายเซ็นดิจิทัลเดิม. OCR ยังอ่านผิดได้ ต้องตรวจและแก้ก่อนใช้.
+- Smart Reader: OCR หน้าปัจจุบันอัตโนมัติเมื่อเปิด; มี Play/Stop/WAV และ OCR ทุกหน้า. ตรวจข้อความก่อนอ่าน (สูงสุด 12,000 ตัวอักษรต่อครั้ง). ไม่รองรับ Pause/ปรับความเร็ว/sync highlight ในรุ่นนี้.
+- AI Office: เลือกข้อความปัจจุบัน/ทั้งเอกสาร/OCR, สรุป ร่างเกษียน ดึงข้อมูล ถามคำถาม หรือแม่แบบไม่ใช้ AI; แก้ร่างก่อนยืนยันและลากลง PDF. จำกัดข้อความต้นฉบับ 24,000 อักขระ; ไม่อนุมัติหรือเซ็นแทนเจ้าหน้าที่. ผลอ้างอิงหน้าอาจผิด ต้องตรวจสอบเอง. AI endpoint ผ่านการทดสอบ mock ไม่ได้รันโมเดลจริง.
+- Register: บันทึกและแก้ไขข้อมูลทะเบียนรับ–ส่งและสถานะใน SQLite ภายในเครื่อง; ส่งออก CSV สำหรับ Excel. ไม่ใช่ระบบสารบรรณออนไลน์หรือส่งต่ออัตโนมัติ. DB ไม่ได้เข้ารหัส. CSV อาจมีข้อมูลส่วนบุคคล ควรเก็บให้ปลอดภัย.
+- Compress: ตั้ง MB เป้าหมาย; ลองลดคุณภาพภาพหลายระดับและแจ้งว่าถึงเป้าหมายหรือไม่. Batch: optimize หลาย PDF พร้อมรายงาน. Compare: diff ข้อความ ไม่เทียบภาพ/เลย์เอาต์. Office → PDF ต้องติดตั้ง LibreOffice เพิ่ม.
+- Settings: ภาษาเมนูหลัก TH/EN (ยังไม่แปล dialog ทั้งหมด), ธีม, โมเดล AI, ชื่อกลุ่มงาน, เปิด/ปิด continuous scroll.
 
-## ขอบเขตที่ยังไม่ได้ทำใน Beta
-แปลง Word/Excel/PPT, แก้ไขตัวอักษรเดิมแบบจัดหน้าใหม่, PDF/A, batch processing เต็มรูปแบบ, drag-and-drop, thumbnail, บีบอัดแบบตั้งเป้า MB, ระบบลายเซ็นดิจิทัล, autosave, คลังลายเซ็น, English UI เต็มรูปแบบ, voice speed/pause/highlight-sync และการทดสอบขนาดใหญ่หรือ accessibility เต็มรูปแบบ. Optimize ปัจจุบันใช้การเก็บวัตถุและ deflate ไม่ลดความละเอียดภาพ ไม่รับประกันว่าขนาดลดลง
+## สถานะทดสอบและข้อจำกัด
+- Linux: pytest 11 tests, GUI smoke test และตรวจ save/render หน้าหมุน 0/90/180/270 ผ่าน; OCR ไทย smoke อ่านได้แต่มีตัวอักษรผิดในตัวอย่าง (เช่น ไ ถูกอ่านเป็นวงเล็บ). ไม่ใช่การยืนยัน OCR แม่น 100%.
+- ยังไม่ได้ build Windows 0.2.1, ไม่ได้ยืนยันเสียงไทยจริง, IBM private font Windows, Ollama model จริง, Office conversion บน Windows หรือไฟล์ PDF ต้นฉบับที่ผู้ใช้พบหน้าขาว (ไม่มีต้นฉบับให้ทดสอบ). ต้องตรวจซ้ำบนเครื่องจริง.
+- ยังไม่ทำ PDF → Word/Excel, PDF/A, การแก้ข้อความเดิมแบบ reflow, digital signature certificate, autosave/recovery, drag-drop จาก Explorer, thumbnail grid, AI full multi-turn history, การเชื่อมระบบสารบรรณกลาง, สถิติแดชบอร์ด และ localization ทุก dialog.
+- อย่าอัปโหลดหนังสือราชการ, API keys, ลายเซ็น, DB หรือไฟล์งานไป GitHub. เก็บสำรองไฟล์ต้นฉบับ. ตรวจ THIRD_PARTY.md และ AGPL obligations ก่อนแจกจ่าย.
 
-## ความเป็นส่วนตัวและการแจกจ่าย
-ไม่ส่ง PDF ไปยัง cloud จากโค้ดแอป มีไฟล์ชั่วคราวระหว่าง OCR/อ่านเสียง และบันทึกธีมไว้ใน LocalAppData; ไฟล์เสียงชั่วคราวลบเมื่อหยุดหรือปิดโปรแกรมตามปกติ อย่าใช้กับเอกสารลับจริงก่อนทดสอบและตรวจนโยบายองค์กร. โปรดอ่าน THIRD_PARTY.md; PyMuPDF ใช้ AGPLv3 หรือ commercial license; โปรเจกต์นี้ให้เป็นต้นแบบภายใต้ AGPLv3 สำหรับการแจกจ่าย ต้องปฏิบัติตามข้อกำหนดทั้งชุด dependencies และจัด corresponding source/notice ตามเงื่อนไขจริงก่อนแจกจ่าย
+## Build เอง (ไม่จำเป็นถ้าใช้ GitHub)
+Python 3.12 x64 + Inno Setup 6 เฉพาะเครื่อง Build. รัน BUILD_WINDOWS.bat. Full build ดาวน์โหลด OCR/model/font. RUN_DEV.bat ใช้เปิด core source เพื่อพัฒนา. ทดสอบ `python -m pytest -q tests`, `python app.py --self-test core log.txt`.
+
+## 0.2.1 Visual update
+- เพิ่มภาพไอคอน 3D ที่สร้างใหม่ 16 ภาพ และไอคอนเส้นสำหรับแถบเครื่องมือ (ภาพโปร่งใส)
+- Dashboard เลื่อนลงได้ การ์ดคลิกได้ทั้งภาพและชื่อ มี hover และรองรับธีมทั้งสอง
+- ไม่เปลี่ยนระบบ PDF, OCR, AI หรือ workflow เดิม; ทดสอบบน Windows อีกครั้ง
+
+- ตรวจสอบ assets/icons มีไฟล์ภาพ 19 ไฟล์ (ภาพ 3D 16 ภาพ และแผ่นไอคอนเส้น 3 ธีม) หลังอัปโหลด

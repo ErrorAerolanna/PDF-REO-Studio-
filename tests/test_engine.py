@@ -29,9 +29,9 @@ def test_annotations(tmp_path):
     p=sample(tmp_path)
     with fitz.open(p) as d:
         page=d[0];r=fitz.Rect(65,48,350,75)
-        e.annotate(page,'highlight',r,'#FDE047');e.annotate(page,'note',fitz.Rect(75,110,76,111),text='ตรวจสอบเอกสาร');e.annotate(page,'pen',r,points=[fitz.Point(90,110),fitz.Point(130,130),fitz.Point(160,115)])
-        e.annotate(page,'rect',fitz.Rect(100,160,220,230)); e.annotate(page,'arrow',r,points=[fitz.Point(100,250),fitz.Point(150,270)])
-        e.text_box(page,fitz.Rect(75,300,400,370),'สำเนาถูกต้อง','#B91C1C',18)
+        e.annotate(page,'highlight',r,'#FDE047');page=d[0];e.annotate(page,'note',fitz.Rect(75,110,76,111),text='ตรวจสอบเอกสาร');page=d[0];e.annotate(page,'pen',r,points=[fitz.Point(90,110),fitz.Point(130,130),fitz.Point(160,115)])
+        page=d[0];e.annotate(page,'rect',fitz.Rect(100,160,220,230)); page=d[0];e.annotate(page,'arrow',r,points=[fitz.Point(100,250),fitz.Point(150,270)])
+        page=d[0];e.text_box(page,fitz.Rect(75,300,400,370),'สำเนาถูกต้อง','#B91C1C',18)
         e.annotate(page,'redact',r)
         e.save(d,tmp_path/'edited.pdf')
     with fitz.open(tmp_path/'edited.pdf') as d:
