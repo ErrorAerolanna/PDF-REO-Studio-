@@ -18,7 +18,7 @@ class Polish:
             self.favorites=prefs.get('favorites',[]);self.recovery_enabled=bool(prefs.get('recovery',False))
         except (OSError,ValueError):pass
         super().build()
-        self.title('PDF REO Studio • Government Edition 0.3.0 Beta')
+        self.title('PDF REO Studio • Government Edition 0.3.1 Beta')
     def save_workspace(self):
         p=self.pref/'workspace.json';p.write_text(json.dumps({'favorites':self.favorites,'recovery':self.recovery_enabled}),encoding='utf-8')
     def toggle_favorite(self,key):
@@ -43,8 +43,8 @@ class Polish:
             w.destroy()
         self.button(w,self.tr('บันทึกการตั้งค่า','Apply'),apply,True).pack(anchor='w',padx=20,pady=8)
         self.button(w,self.tr('เปิดสำเนากู้คืน','Open recovery copy'),lambda:(w.destroy(),self.recover()),icon_key='open').pack(anchor='w',padx=20,pady=4)
-        self.label(w,self.tr('ผู้ช่วย AI ในเครื่อง','Local AI'),17,True).pack(anchor='w',padx=20,pady=(15,6))
-        self.button(w,'Ollama / '+self.model,self.ai_setup,icon_key='ai').pack(anchor='w',padx=20)
+        self.label(w,self.tr('ผู้ช่วย Gemini (ออนไลน์)','Gemini Cloud AI'),17,True).pack(anchor='w',padx=20,pady=(15,6))
+        self.button(w,'Gemini / '+self.model,self.ai_setup,icon_key='ai').pack(anchor='w',padx=20)
     def recovery_path(self):return self.pref/'recovery.pdf'
     def clear_recovery(self):
         try:self.recovery_path().unlink(missing_ok=True)
@@ -96,7 +96,7 @@ class Polish:
     def job(self,fn,on_done=None):
         if self.busy:return mb.showinfo('PDF REO Studio',self.tr('มีงานกำลังประมวลผล','A task is already running'))
         self.busy=True;self.status.set(self.tr('กำลังประมวลผล…','Processing…'));q=queue.Queue();w=self.dialog(self.tr('กำลังประมวลผล','Processing'),'510x285');w.protocol('WM_DELETE_WINDOW',lambda:None);previous=w.grab_current();w.grab_set()
-        art=self.icon('ai',78);label=tk.Label(w,image=art,bg=self.bg);label.image=art;label.pack(pady=(15,4));caption=self.label(w,self.tr('กำลังทำงานกับเอกสารในเครื่อง','Working on your document locally'),14,True);caption.pack(pady=5);p=ttk.Progressbar(w,mode='indeterminate',length=390);p.pack(pady=12);p.start(12);elapsed=self.label(w,'00:00',fg=self.muted);elapsed.pack();start=time.monotonic()
+        art=self.icon('ai',78);label=tk.Label(w,image=art,bg=self.bg);label.image=art;label.pack(pady=(15,4));caption=self.label(w,self.tr('กำลังประมวลผล','Processing'),14,True);caption.pack(pady=5);p=ttk.Progressbar(w,mode='indeterminate',length=390);p.pack(pady=12);p.start(12);elapsed=self.label(w,'00:00',fg=self.muted);elapsed.pack();start=time.monotonic()
         def worker():
             try:q.put((True,fn()))
             except Exception as ex:q.put((False,str(ex)))
@@ -213,26 +213,35 @@ class Polish:
         for name,fn,key in [('90°',lambda:rotate(90),'cw'),('−90°',lambda:rotate(-90),'ccw'),('↑',lambda:move(-1),'prev'),('↓',lambda:move(1),'next'),(self.tr('ลบ','Delete'),remove,'delete'),(self.tr('หน้าว่าง','Blank'),blank,'organize'),(self.tr('แทรก PDF','Insert PDF'),insert,'organize'),(self.tr('ปิด','Done'),w.destroy,'save')]:self.button(bar,name,fn,icon_key=key,icon_line=True).pack(side='left',padx=2)
         self.button(pager,'◀',lambda:step(-1)).pack(side='right');self.button(pager,'▶',lambda:step(1)).pack(side='right');refresh()
     def ai_setup(self):
-        w=self.dialog('REO Local AI','610x470');art=self.icon('ai',100);a=tk.Label(w,image=art,bg=self.bg);a.image=art;a.pack(pady=10);self.label(w,'REO Assistant • '+self.model,18,True).pack();self.label(w,self.tr('โมเดล AI เป็นส่วนเสริม ดาวน์โหลดเมื่อยืนยันเท่านั้น','AI model is optional; downloaded only on confirmation'),fg=self.muted,wraplength=550).pack(pady=8)
-        def find():
-            p=shutil.which('ollama')
-            if not p and os.name=='nt':
-                candidate=Path(os.environ.get('LOCALAPPDATA',''))/'Programs'/'Ollama'/'ollama.exe';p=str(candidate) if candidate.exists() else None
-            return p
-        def prepare():
-            p=find()
-            if not p:return mb.showinfo('REO Assistant',self.tr('ติดตั้ง Ollama จากเว็บไซต์ทางการก่อน','Install Ollama from the official website first'),parent=w)
-            if not mb.askyesno('REO Assistant',f'Download {self.model}? Internet and several GB of storage required.',parent=w):return
-            def run():
-                r=subprocess.run([p,'pull',self.model],capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=3600,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-                if r.returncode:raise RuntimeError(r.stderr[-2000:])
-                return self.model
-            self.job(run,lambda v:mb.showinfo('REO Assistant','Model ready: '+v,parent=w))
-        self.button(w,self.tr('เปิดเว็บไซต์ Ollama','Open Ollama website'),lambda:webbrowser.open('https://ollama.com/download/windows'),icon_key='ai').pack(pady=4)
-        self.button(w,'Install Ollama via WinGet',lambda:self.install_addon('Ollama.Ollama','Ollama')).pack(pady=4)
-        self.button(w,self.tr('ดาวน์โหลดโมเดลที่เลือก','Download selected model'),prepare,True).pack(pady=4)
+        from studio_upgrade import gemini_ai, MODELS
+        w=self.dialog('Gemini AI Setup','670x550');art=self.icon('ai',80);a=tk.Label(w,image=art,bg=self.bg);a.image=art;a.pack(pady=8)
+        self.label(w,'REO Assistant • Google Gemini',19,True).pack()
+        self.label(w,'ประมวลผลออนไลน์ ไม่ต้องลงโมเดล AI ในเครื่อง\nFree Tier มีโควตา ห้ามส่งข้อมูลลับหรือข้อมูลส่วนบุคคล',fg=self.muted,wraplength=600,justify='center').pack(pady=8)
+        self.label(w,'API Key (เก็บในหน่วยความจำเท่านั้น)',bold=True).pack(anchor='w',padx=24)
+        key=tk.StringVar(value=self.ai_key);ent=tk.Entry(w,textvariable=key,show='•',font=(self.family,12));ent.pack(fill='x',padx=24,pady=4)
+        show=tk.BooleanVar();tk.Checkbutton(w,text='แสดง API Key',variable=show,command=lambda:ent.configure(show='' if show.get() else '•'),bg=self.bg,fg=self.fg,selectcolor=self.panel).pack(anchor='w',padx=24)
+        self.label(w,'Gemini model ID',bold=True).pack(anchor='w',padx=24,pady=(8,2));model=tk.StringVar(value=self.model);ttk.Combobox(w,textvariable=model,values=MODELS).pack(fill='x',padx=24)
+        enable=tk.BooleanVar(value=self.ai_enabled);tk.Checkbutton(w,text='เปิด Cloud AI สำหรับเซสชันนี้',variable=enable,bg=self.bg,fg=self.fg,selectcolor=self.panel).pack(anchor='w',padx=24,pady=8)
+        def test():
+            if not mb.askyesno('Gemini','ส่งข้อความทดสอบทั่วไปไป Google (ไม่ส่งเอกสาร) หรือไม่?',parent=w,default='no'):return
+            k,m=key.get().strip(),model.get().strip();self.job(lambda:gemini_ai(k,m,'ตอบคำว่า OK เท่านั้น','Connection test, no document'),lambda v:mb.showinfo('Gemini','เชื่อมต่อสำเร็จ: '+v[:200],parent=w))
+        def apply():
+            k,m=key.get().strip(),model.get().strip()
+            import re
+            if enable.get() and not k:return mb.showwarning('Gemini','กรุณากรอก API Key',parent=w)
+            if not re.fullmatch(r'gemini-[a-zA-Z0-9.-]{1,100}',m):return mb.showwarning('Gemini','กรุณาระบุ Gemini model ID',parent=w)
+            self.ai_enabled=bool(enable.get());self.ai_key=k if self.ai_enabled else '';self.model=m
+            path=self.pref/'settings.json'
+            try:data=json.loads(path.read_text(encoding='utf-8'))
+            except (OSError,ValueError):data={}
+            data['model']=m;path.write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8');w.destroy()
+        bar=self.frame(w,self.bg);bar.pack(pady=10)
+        self.button(bar,'สร้าง API Key',lambda:webbrowser.open('https://aistudio.google.com/apikey')).pack(side='left',padx=3)
+        self.button(bar,'ทดสอบการเชื่อมต่อ',test).pack(side='left',padx=3)
+        self.button(bar,'บันทึก / Apply',apply,True).pack(side='left',padx=3)
+        self.label(w,'ไม่บันทึก Key ลงไฟล์ ต้องกรอกใหม่เมื่อเปิดโปรแกรมอีกครั้ง',fg=self.muted).pack(pady=4)
     def splash(self):
-        w=tk.Toplevel(self);w.overrideredirect(True);w.configure(bg='#211A34');ww,hh=520,340;w.geometry(f'{ww}x{hh}+{(self.winfo_screenwidth()-ww)//2}+{(self.winfo_screenheight()-hh)//2}');im=Image.open(e.ROOT/'assets/app_dark.png').convert('RGBA');im.thumbnail((120,120));w.art=ImageTk.PhotoImage(im);tk.Label(w,image=w.art,bg='#211A34').pack(pady=(28,5));tk.Label(w,text='PDF REO Studio',fg='white',bg='#211A34',font=(self.family,26,'bold')).pack();tk.Label(w,text='GOVERNMENT EDITION  •  0.3.0',fg='#C4B5FD',bg='#211A34',font=(self.family,11)).pack(pady=6);p=ttk.Progressbar(w,mode='indeterminate',length=360);p.pack(pady=15);p.start(14);self.withdraw()
+        w=tk.Toplevel(self);w.overrideredirect(True);w.configure(bg='#211A34');ww,hh=520,340;w.geometry(f'{ww}x{hh}+{(self.winfo_screenwidth()-ww)//2}+{(self.winfo_screenheight()-hh)//2}');im=Image.open(e.ROOT/'assets/app_dark.png').convert('RGBA');im.thumbnail((120,120));w.art=ImageTk.PhotoImage(im);tk.Label(w,image=w.art,bg='#211A34').pack(pady=(28,5));tk.Label(w,text='PDF REO Studio',fg='white',bg='#211A34',font=(self.family,26,'bold')).pack();tk.Label(w,text='GOVERNMENT EDITION  •  0.3.1',fg='#C4B5FD',bg='#211A34',font=(self.family,11)).pack(pady=6);p=ttk.Progressbar(w,mode='indeterminate',length=360);p.pack(pady=15);p.start(14);self.withdraw()
         def done():p.stop();w.destroy();self.deiconify()
         self.after(650,done)
     @staticmethod

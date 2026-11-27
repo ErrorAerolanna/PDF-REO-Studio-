@@ -9,7 +9,7 @@
 - Artwork: selected generated violet logo supplied in project assets; derived desktop icon.
 - Build creates a Python license inventory and embeds app source. That inventory alone is not a legal compliance certification; before redistribution review exact installed dependencies, native libraries, fonts in bundled third-party software, licenses/attributions and corresponding source obligations. No proprietary government insignia is included.
 - IBM Plex Sans Thai — SIL Open Font License 1.1; build fetches regular/bold font files and OFL.txt from https://github.com/google/fonts/tree/main/ofl/ibmplexsansthai. Font files are not included in the source download here. Runtime uses private registration on Windows; fallback if unavailable.
-- Optional local AI: Ollama and Qwen3 local models, obtained separately by the user; review their licenses and applicable data policy. Optional LibreOffice is installed separately; no binaries included.
+- Optional cloud AI: Google Gemini Developer API, user-provided key; review https://ai.google.dev/gemini-api/terms and pricing. Optional LibreOffice is installed separately; no binaries included.
 
 - python-docx (MIT): https://github.com/python-openxml/python-docx ; openpyxl (MIT): https://openpyxl.readthedocs.io/ ; transitive dependencies appear in generated license inventory.
-- Optional installation uses Windows Package Manager with explicit user confirmation. Ollama and LibreOffice are not redistributed in this release.
+- Optional installation uses Windows Package Manager with explicit user confirmation. LibreOffice is not redistributed in this release.

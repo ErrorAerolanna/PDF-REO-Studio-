@@ -3,7 +3,7 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import fitz, engine as e, pytest
 from PIL import Image
-from studio_upgrade import local_ai
+from studio_upgrade import gemini_ai
 
 def test_verified_rotated_annotations(tmp_path):
     p=tmp_path/'in.pdf';out=tmp_path/'out.pdf';img=tmp_path/'sig.png';Image.new('RGB',(150,40),'purple').save(img)
@@ -35,9 +35,10 @@ def test_ocr_current_page(tmp_path):
         d.new_page().insert_text((40,60),'First page',fontsize=24);d.new_page().insert_text((40,60),'Second selected page',fontsize=24);data=d.tobytes()
     result=e.ocr_snapshot(data,[1],dpi=150,lang='eng');assert 'Second' in result and 'First' not in result
 
-def test_local_ai_no_cloud():
-    with pytest.raises(ValueError):local_ai('cloud-model','question','document')
-    with pytest.raises(ValueError):local_ai('qwen3:4b','question','')
+def test_gemini_validation():
+    with pytest.raises(ValueError):gemini_ai('','gemini-3.1-flash-lite','question','document')
+    with pytest.raises(ValueError):gemini_ai('test','other-model','question','document')
+    with pytest.raises(ValueError):gemini_ai('test','gemini-3.1-flash-lite','question','')
 
 def test_target_and_compare(tmp_path):
     a=tmp_path/'a.pdf';b=tmp_path/'b.pdf';c=tmp_path/'c.pdf'
@@ -62,13 +63,23 @@ def test_thai_ocr_current(tmp_path):
         raise
     assert 'ทดสอบภาษา' in result  # recognition smoke test, not an accuracy guarantee
 
-def test_local_ai_request_contract(monkeypatch):
+def test_gemini_request_contract(monkeypatch):
     import json, studio_upgrade as u
     class Response:
         def __enter__(self):return self
         def __exit__(self,*args):pass
-        def read(self):return b'{"message":{"content":"draft"}}'
+        def read(self):return b'{"candidates":[{"content":{"parts":[{"text":"draft"}]}}]}'
     class Opener:
         def open(self,req,timeout):
-            assert req.full_url=='http://127.0.0.1:11434/api/chat';data=json.loads(req.data);assert data['model']=='qwen3:4b';assert data['stream'] is False;assert 'page data' in data['messages'][1]['content'];return Response()
-    monkeypatch.setattr(u.urllib.request,'build_opener',lambda *x:Opener());assert u.local_ai('qwen3:4b','summarize','page data')=='draft'
+            assert req.full_url=='https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent';data=json.loads(req.data);assert req.get_header('X-goog-api-key')=='test-secret';assert 'test-secret' not in req.full_url;assert 'page data' in data['contents'][0]['parts'][0]['text'];return Response()
+    monkeypatch.setattr(u.urllib.request,'build_opener',lambda *x:Opener());assert u.gemini_ai('test-secret','gemini-3.1-flash-lite','summarize','page data')=='draft'
+
+@pytest.mark.parametrize('code,expected',[(429,'โควตา'),(403,'สิทธิ์'),(404,'โมเดล')])
+def test_gemini_safe_http_errors(monkeypatch,code,expected):
+    import studio_upgrade as u
+    class Opener:
+        def open(self,req,timeout):
+            raise u.urllib.error.HTTPError(req.full_url,code,'secret key should not appear',{},None)
+    monkeypatch.setattr(u.urllib.request,'build_opener',lambda *a:Opener())
+    with pytest.raises(RuntimeError,match=expected) as err:u.gemini_ai('secret','gemini-3.1-flash-lite','question','public sample')
+    assert 'secret' not in str(err.value)

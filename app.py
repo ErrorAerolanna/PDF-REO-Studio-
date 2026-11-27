@@ -1,4 +1,4 @@
-"""PDF REO Studio — desktop beta, no network calls in application code."""
+"""PDF REO Studio — desktop beta, optional Gemini Cloud AI."""
 import tkinter as tk
 from tkinter import ttk, filedialog as fd, messagebox as mb, simpledialog as sd, colorchooser
 from pathlib import Path
@@ -6,7 +6,7 @@ import os, sys, threading, tempfile, traceback
 import fitz
 from PIL import Image, ImageTk, ImageOps
 import engine as e
-APP='PDF REO Studio'; VERSION='0.3.0'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
+APP='PDF REO Studio'; VERSION='0.3.1'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
 PALETTE=['#FDE047','#FB923C','#F472B6','#C084FC','#60A5FA','#4ADE80','#22D3EE','#F87171','#A78BFA','#FFFFFF','#111111','#2563EB','#16A34A','#DC2626','#F59E0B','#64748B']
 TOOLS=[('select','เลือก'),('highlight','ไฮไลต์'),('pen','ปากกา'),('note','โน้ต'),('underline','ขีดใต้'),('strike','ขีดฆ่า'),('text','ข้อความ'),('rect','สี่เหลี่ยม'),('ellipse','วงกลม'),('arrow','ลูกศร'),('redact','ปกปิด'),('erase','ลบ Annotation')]
 class BaseStudio(tk.Tk):
@@ -18,7 +18,7 @@ class BaseStudio(tk.Tk):
         except OSError: pass
         self.doc=None; self.source=None; self.page=0; self.zoom=1.; self.tool='select'; self.ink='#FDE047'; self.opacity=tk.DoubleVar(value=.45); self.width=tk.DoubleVar(value=2); self.undo=[]; self.redo=[]; self.dirty=False; self.view='home'; self.busy=False; self.audio_path=None
         self.protocol('WM_DELETE_WINDOW',self.quit_app); self.bind('<Control-o>',lambda x:self.open()); self.bind('<Control-s>',lambda x:self.save_as()); self.bind('<Control-z>',lambda x:self.restore(False)); self.bind('<Control-y>',lambda x:self.restore(True))
-        try: self.iconphoto(True,ImageTk.PhotoImage(Image.open(e.ROOT/'assets/app.png')))
+        try: self.iconphoto(True,ImageTk.PhotoImage(Image.open(e.ROOT/'assets/desktop.png')))
         except Exception: pass
         self.build()
     def theme(self):
@@ -34,9 +34,9 @@ class BaseStudio(tk.Tk):
         self.label(side,'GOVERNMENT EDITION',size=9,fg=self.muted).pack(anchor='w',padx=18,pady=(0,20))
         for title,cmd in [('⌂   หน้าหลัก',self.home),('▤   เปิด / แก้ไข PDF',self.open),('＋   รวม PDF',self.merge),('✂   แยก PDF',self.split),('▧   จัดเรียงหน้า',self.organize),('⇄   แปลงไฟล์',self.convert),('✎   ตราประทับ / ลายเซ็น',self.stamps),('▣   ความปลอดภัย',self.security),('◎   OCR ภาษาไทย',self.ocr),('♫   อ่านออกเสียง',self.reader)]: self.button(side,title,cmd,anchor='w').pack(fill='x',padx=12,pady=3)
         self.button(side,'◐   สลับ Dark / Light',self.theme,anchor='w').pack(side='bottom',fill='x',padx=12,pady=12)
-        self.label(side,'LOCAL • OFFLINE  /  v'+VERSION,size=9,fg=self.muted).pack(side='bottom',pady=8)
+        self.label(side,'PDF OFFLINE • AI OPTIONAL  /  v'+VERSION,size=9,fg=self.muted).pack(side='bottom',pady=8)
         self.main=self.frame(self,self.bg); self.main.pack(side='left',fill='both',expand=True)
-        self.status=tk.StringVar(value='พร้อมใช้งาน  •  เอกสารอยู่ในเครื่องของคุณ'); self.label(self.main,textvariable=self.status,fg=self.muted,size=10).pack(side='bottom',fill='x',padx=20,pady=7)
+        self.status=tk.StringVar(value='พร้อมใช้งาน • PDF ในเครื่อง / AI ออนไลน์เมื่อยืนยัน'); self.label(self.main,textvariable=self.status,fg=self.muted,size=10).pack(side='bottom',fill='x',padx=20,pady=7)
         self.body=self.frame(self.main,self.bg); self.body.pack(fill='both',expand=True)
         if self.doc and self.view=='editor': self.editor()
         else: self.home()
