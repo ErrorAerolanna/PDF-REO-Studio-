@@ -13,3 +13,6 @@
 
 - python-docx (MIT): https://github.com/python-openxml/python-docx ; openpyxl (MIT): https://openpyxl.readthedocs.io/ ; transitive dependencies appear in generated license inventory.
 - Optional installation uses Windows Package Manager with explicit user confirmation. LibreOffice is not redistributed in this release.
+
+### 0.4.0
+pygame (LGPL; https://www.pygame.org/), used for local WAV playback. The build includes the installed dependency license inventory. Windows PowerShell scripts call built-in Windows .NET printing and speech services. Gemini Vision is optional cloud processing, governed by Google API terms. No additional cloud OCR vendor is bundled.

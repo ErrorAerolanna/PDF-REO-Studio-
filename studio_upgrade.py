@@ -74,7 +74,7 @@ class Upgrade:
         for w in side.winfo_children():
             if isinstance(w,tk.Button):w.configure(padx=8,pady=3)
         self.option_add('*Font',f'{{{self.family}}} {self.fontsize}')
-        self.title('PDF REO Studio • Government Edition 0.3.1 Beta')
+        self.title('PDF REO Studio • Government Edition 0.4.0 Beta')
     def label(self,p,text='',size=11,bold=False,fg=None,**kw):
         return tk.Label(p,text=text,bg=p.cget('bg'),fg=fg or self.fg,font=(self.family,size,'bold' if bold else 'normal'),**kw)
     def icon(self,key,size=24,line=False,active=False):
@@ -87,7 +87,7 @@ class Upgrade:
             with Image.open(path) as source:
                 im=source.convert('RGBA')
                 if line:
-                    if key not in LINE_KEYS:return None
+                    if key not in LINE_KEYS:return self.icon(key,size,False,active)
                     i=LINE_KEYS.index(key);x,y=(i%8)*96,(i//8)*96;im=im.crop((x,y,x+96,y+96))
                 self._icon_cache[token]=ImageTk.PhotoImage(im.resize((size,size),Image.Resampling.LANCZOS),master=self)
         return self._icon_cache[token]
@@ -139,7 +139,7 @@ class Upgrade:
         for c in PALETTE:
             sw=tk.Canvas(colors,width=21,height=23,bg=c,highlightthickness=1,highlightbackground=self.edge,cursor='hand2');sw.pack(side='left',padx=1,pady=4);sw.bind('<Button-1>',lambda ev,x=c:self.set_color(x))
         self.button(colors,'+ สี / Color',self.custom_color).pack(side='left');self.swatch=tk.Label(colors,bg=self.ink,width=2);self.swatch.pack(side='left');self.label(colors,self.tr('ความทึบ','Opacity'),size=9).pack(side='left');tk.Scale(colors,from_=.1,to=1,resolution=.1,orient='horizontal',variable=self.opacity,length=75,bg=self.panel,fg=self.fg,highlightthickness=0).pack(side='left');self.label(colors,self.tr('ความหนา','Width'),size=9).pack(side='left');tk.Scale(colors,from_=1,to=12,orient='horizontal',variable=self.width,length=60,bg=self.panel,fg=self.fg,highlightthickness=0).pack(side='left')
-        self.ribbon_group(self.ribbon_panels['home'],self.tr('เอกสาร','Document'),[(self.tr('เปิด','Open'),self.open,'home'),(self.tr('บันทึกสำเนา','Save as'),self.save_as,'save'),(self.tr('ค้นหา','Find'),self.search,'search')])
+        self.ribbon_group(self.ribbon_panels['home'],self.tr('เอกสาร','Document'),[(self.tr('เปิด','Open'),self.open,'home'),(self.tr('บันทึกสำเนา','Save as'),self.save_as,'save'),(self.tr('ค้นหา','Find'),self.search,'search'),(self.tr('พิมพ์','Print'),self.print_studio,'print')])
         self.ribbon_group(self.ribbon_panels['pages'],self.tr('หน้าเอกสาร','Page tools'),[(self.tr('จัดหน้าแบบภาพ','Visual manager'),self.organize,'organize'),('90°',lambda:self.rotate(90),'cw'),('−90°',lambda:self.rotate(-90),'ccw'),(self.tr('ลบหน้า','Delete'),self.delete_page,'delete')])
         self.ribbon_group(self.ribbon_panels['read'],self.tr('อ่านเอกสาร','Reading'),[('OCR',self.ocr,'ocr'),(self.tr('อ่านเสียง','Read aloud'),self.reader,'reader'),(self.tr('ข้อความ','Extract'),self.extract,'extract'),(self.tr('เต็มจอ','Present'),self.presentation,'fit')])
         self.ribbon_group(self.ribbon_panels['read'],self.tr('ผู้ช่วย','Assistant'),[('AI',self.ai_office,'ai')]);self.ribbon_switch(self._ribbon_tab)
@@ -439,8 +439,8 @@ class Upgrade:
         def wheelbind(w):
             w.bind('<MouseWheel>',wheel);w.bind('<Button-4>',wheel);w.bind('<Button-5>',wheel)
         wheelbind(canvas);wheelbind(grid)
-        cards=[('01','รวม PDF','Merge PDF','จัดลำดับและพรีวิว','Preview & reorder',self.merge),('02','แยก PDF','Split PDF','เลือกช่วงหน้า','Page ranges',self.split),('03','จัดการหน้า','Organize pages','หมุน ลบ แทรก','Rotate, delete, insert',self.organize),('04','แก้ไข PDF','PDF editor','เขียนและไฮไลต์','Annotate & draw',self.open),('05','แปลงไฟล์','Convert files','รูปภาพและ Office','Images & Office',self.convert),('06','บีบอัด PDF','Compress PDF','เลือกขนาดเป้าหมาย','Target size',self.compress),('07','OCR','OCR','อ่านข้อความจากภาพ','Recognize text',self.ocr),('08','อ่านออกเสียง','Read aloud','OCR + เสียงไทย','OCR + Thai voice',self.reader),('09','ตราประทับ','Stamp & sign','ลายเซ็นและเลขหน้า','Signature & page numbers',self.stamps),('10','ความปลอดภัย','Security','เข้ารหัส PDF','Encrypt PDF',self.security),('11','ผู้ช่วย AI','AI assistant','เกษียน / สรุป','Draft & summarize',self.ai_office),('12','ทะเบียนหนังสือ','Document register','รับ–ส่งและติดตาม','Track incoming / outgoing',self.register),('13','งานหลายไฟล์','Batch tools','Optimize PDF','Optimize PDFs',self.batch),('14','เปรียบเทียบ','Compare PDFs','เปรียบเทียบข้อความ','Compare extracted text',self.compare),('15','ตั้งค่า','Settings','ภาษา ธีม AI','Language, theme, AI',self.settings)]
-        keys=('merge','split','organize','open','convert','compress','ocr','reader','stamp','security','ai','register','batch','compare','settings')
+        cards=[('01','รวม PDF','Merge PDF','จัดลำดับและพรีวิว','Preview & reorder',self.merge),('02','แยก PDF','Split PDF','เลือกช่วงหน้า','Page ranges',self.split),('03','จัดการหน้า','Organize pages','หมุน ลบ แทรก','Rotate, delete, insert',self.organize),('04','แก้ไข PDF','PDF editor','เขียนและไฮไลต์','Annotate & draw',self.open),('05','แปลงไฟล์','Convert files','รูปภาพและ Office','Images & Office',self.convert),('06','บีบอัด PDF','Compress PDF','เลือกขนาดเป้าหมาย','Target size',self.compress),('07','OCR','OCR','อ่านข้อความจากภาพ','Recognize text',self.ocr),('08','อ่านออกเสียง','Read aloud','OCR + เสียงไทย','OCR + Thai voice',self.reader),('09','ตราประทับ','Stamp & sign','ลายเซ็นและเลขหน้า','Signature & page numbers',self.stamps),('10','ความปลอดภัย','Security','เข้ารหัส PDF','Encrypt PDF',self.security),('11','ผู้ช่วย AI','AI assistant','เกษียน / สรุป','Draft & summarize',self.ai_office),('12','ทะเบียนหนังสือ','Document register','รับ–ส่งและติดตาม','Track incoming / outgoing',self.register),('13','งานหลายไฟล์','Batch tools','Optimize PDF','Optimize PDFs',self.batch),('14','เปรียบเทียบ','Compare PDFs','เปรียบเทียบข้อความ','Compare extracted text',self.compare),('15','ตั้งค่า','Settings','ภาษา ธีม AI','Language, theme, AI',self.settings),('16','พิมพ์เอกสาร','Print','พรีวิว ตั้งค่าการพิมพ์','Preview and print settings',self.print_studio),('17','ตรวจสอบระบบ','Diagnostics','ตรวจสอบส่วนประกอบ','Check components',self.diagnostics),('18','เครื่องมือเพิ่มเติม','More tools','ครอบตัด แทนที่ ฟอร์ม','Crop, replace, forms',self.advanced_tools)]
+        keys=('merge','split','organize','open','convert','compress','ocr','reader','stamp','security','ai','register','batch','compare','settings','print','diagnostics','more')
         self.favorite_strip(favorite_host,cards,keys)
         for i,(num,th,en,td,ed,cmd) in enumerate(cards):
             f=self.frame(grid);f.configure(highlightbackground=self.edge,highlightthickness=1);f.grid(row=i//3,column=i%3,sticky='nsew',padx=5,pady=5);grid.columnconfigure(i%3,weight=1,uniform='cards')

@@ -6,7 +6,7 @@ import os, sys, threading, tempfile, traceback
 import fitz
 from PIL import Image, ImageTk, ImageOps
 import engine as e
-APP='PDF REO Studio'; VERSION='0.3.1'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
+APP='PDF REO Studio'; VERSION='0.4.0'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
 PALETTE=['#FDE047','#FB923C','#F472B6','#C084FC','#60A5FA','#4ADE80','#22D3EE','#F87171','#A78BFA','#FFFFFF','#111111','#2563EB','#16A34A','#DC2626','#F59E0B','#64748B']
 TOOLS=[('select','เลือก'),('highlight','ไฮไลต์'),('pen','ปากกา'),('note','โน้ต'),('underline','ขีดใต้'),('strike','ขีดฆ่า'),('text','ข้อความ'),('rect','สี่เหลี่ยม'),('ellipse','วงกลม'),('arrow','ลูกศร'),('redact','ปกปิด'),('erase','ลบ Annotation')]
 class BaseStudio(tk.Tk):
@@ -347,7 +347,8 @@ class BaseStudio(tk.Tk):
             self.destroy()
 from studio_upgrade import Upgrade
 from polish import Polish
-class Studio(Polish, Upgrade, BaseStudio):
+from pro_ui import Professional
+class Studio(Professional, Polish, Upgrade, BaseStudio):
     pass
 
 def self_test(mode,log):
@@ -362,6 +363,12 @@ def self_test(mode,log):
                 os.environ['HF_HUB_OFFLINE']='1';os.environ['TRANSFORMERS_OFFLINE']='1'
                 from pythaitts import TTS
                 wav=tmp/'voice.wav';TTS(pretrained='makham_paradee').tts('สวัสดีค่ะ',filename=str(wav));assert wav.stat().st_size>44
+            from pro_engine import print_pdf
+            print_pdf(p.read_bytes(),[0],dict(paper='A4',landscape=False,nup=1,scale='Fit',margin=8,gray=True,annotations=True),tmp/'print.pdf')
+            with fitz.open(tmp/'print.pdf') as printed:assert len(printed)==1 and printed[0].get_images()
+            if getattr(sys,'frozen',False):
+                import pygame
+                assert (e.ROOT/'assets'/'windows_print.ps1').exists() and (e.ROOT/'assets'/'windows_voice.ps1').exists()
             app = Studio()
             try:
                 app.open(str(p))
