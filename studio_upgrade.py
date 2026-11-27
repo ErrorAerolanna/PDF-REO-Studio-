@@ -74,7 +74,7 @@ class Upgrade:
         for w in side.winfo_children():
             if isinstance(w,tk.Button):w.configure(padx=8,pady=3)
         self.option_add('*Font',f'{{{self.family}}} {self.fontsize}')
-        self.title('PDF REO Studio • Government Edition 0.4.2 Beta')
+        self.title('PDF REO Studio • Government Edition 0.4.3 Beta')
     def label(self,p,text='',size=11,bold=False,fg=None,**kw):
         return tk.Label(p,text=text,bg=p.cget('bg'),fg=fg or self.fg,font=(self.family,size,'bold' if bold else 'normal'),**kw)
     def icon(self,key,size=24,line=False,active=False):

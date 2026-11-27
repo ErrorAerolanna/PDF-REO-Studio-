@@ -1,10 +1,10 @@
-#ifndef Mode
+﻿#ifndef Mode
 #define Mode "full"
 #endif
 [Setup]
 AppId={{6A88E356-947E-4DE9-8E47-49E8DB0D8443}
 AppName=PDF REO Studio
-AppVersion=0.4.2
+AppVersion=0.4.3
 AppPublisher=PDF REO Studio
 DefaultDirName={localappdata}\Programs\PDF REO Studio
 DefaultGroupName=PDF REO Studio
@@ -13,7 +13,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir=output
-OutputBaseFilename=PDF_REO_Studio_0.4.2_Setup_x64_{#Mode}
+OutputBaseFilename=PDF_REO_Studio_0.4.3_Setup_x64_{#Mode}
 SetupIconFile=..\assets\app.ico
 UninstallDisplayIcon={app}\reo-desktop-031.ico
 Compression=lzma2

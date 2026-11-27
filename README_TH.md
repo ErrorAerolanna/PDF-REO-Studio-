@@ -56,3 +56,7 @@ Python 3.12 x64 + Inno Setup 6 เฉพาะเครื่อง Build. ร�
 
 ## อัปเดต 0.4.2
 แก้เสียงยาวเกิน 510 phonemes โดยสร้างและเล่นทีละช่วง พร้อมปรับหน้าพิมพ์และ Ctrl+P ดู RELEASE_042.md
+
+
+## v0.4.3 — Gemini Clipboard Hotfix
+กดวาง API Key ใน AI Setup หรือ Ctrl+V / Shift+Insert; ตรวจจำนวนตัวอักษรโดยไม่ต้องเปิดเผย Key. ดู RELEASE_043.md

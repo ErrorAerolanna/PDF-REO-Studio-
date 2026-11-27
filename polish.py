@@ -18,7 +18,7 @@ class Polish:
             self.favorites=prefs.get('favorites',[]);self.recovery_enabled=bool(prefs.get('recovery',False))
         except (OSError,ValueError):pass
         super().build()
-        self.title('PDF REO Studio • Government Edition 0.4.2 Beta')
+        self.title('PDF REO Studio • Government Edition 0.4.3 Beta')
     def save_workspace(self):
         p=self.pref/'workspace.json';p.write_text(json.dumps({'favorites':self.favorites,'recovery':self.recovery_enabled}),encoding='utf-8')
     def toggle_favorite(self,key):
@@ -214,12 +214,40 @@ class Polish:
         self.button(pager,'◀',lambda:step(-1)).pack(side='right');self.button(pager,'▶',lambda:step(1)).pack(side='right');refresh()
     def ai_setup(self):
         from studio_upgrade import gemini_ai, MODELS
-        w=self.dialog('Gemini AI Setup','670x550');art=self.icon('ai',80);a=tk.Label(w,image=art,bg=self.bg);a.image=art;a.pack(pady=8)
+        w=self.dialog('Gemini AI Setup','700x590');art=self.icon('ai',80);a=tk.Label(w,image=art,bg=self.bg);a.image=art;a.pack(pady=8)
         self.label(w,'REO Assistant • Google Gemini',19,True).pack()
         self.label(w,'ประมวลผลออนไลน์ ไม่ต้องลงโมเดล AI ในเครื่อง\nFree Tier มีโควตา ห้ามส่งข้อมูลลับหรือข้อมูลส่วนบุคคล',fg=self.muted,wraplength=600,justify='center').pack(pady=8)
         self.label(w,'API Key (เก็บในหน่วยความจำเท่านั้น)',bold=True).pack(anchor='w',padx=24)
-        key=tk.StringVar(value=self.ai_key);ent=tk.Entry(w,textvariable=key,show='•',font=(self.family,12));ent.pack(fill='x',padx=24,pady=4)
-        show=tk.BooleanVar();tk.Checkbutton(w,text='แสดง API Key',variable=show,command=lambda:ent.configure(show='' if show.get() else '•'),bg=self.bg,fg=self.fg,selectcolor=self.panel).pack(anchor='w',padx=24)
+        key=tk.StringVar(value=self.ai_key)
+        fieldrow=self.frame(w,self.bg);fieldrow.pack(fill='x',padx=24,pady=4)
+        ent=tk.Entry(fieldrow,textvariable=key,show='•',font=(self.family,12),bg=self.panel,fg=self.fg,insertbackground=self.fg,selectbackground=self.accent,selectforeground='white',relief='flat',highlightthickness=1,highlightbackground=self.edge,highlightcolor=self.accent,exportselection=False)
+        ent.pack(side='left',fill='x',expand=True,ipady=6)
+        hint=tk.StringVar(value='')
+        def count_key(*args):
+            n=len(key.get());hint.set(f'กรอกแล้ว {n} ตัวอักษร' if n else 'คัดลอก Key จาก AI Studio แล้วกด วาง API Key')
+        def paste_key(event=None):
+            try: value=w.clipboard_get().strip()
+            except tk.TclError:
+                hint.set('คลิปบอร์ดไม่มีข้อความ กรุณาคัดลอก API Key ใหม่');return 'break'
+            if not value or any(c.isspace() for c in value):
+                hint.set('ข้อความที่คัดลอกว่างหรือมีช่องว่างภายใน กรุณาคัดลอกเฉพาะ API Key');return 'break'
+            key.set(value);ent.focus_set();ent.icursor('end');return 'break'
+        def select_key(event=None):
+            ent.selection_range(0,'end');ent.icursor('end');return 'break'
+        def control_key(event):
+            # Windows virtual-key codes are layout independent for V and A.
+            if event.keysym.lower()=='v' or (os.name=='nt' and event.keycode==86):return paste_key(event)
+            if event.keysym.lower()=='a' or (os.name=='nt' and event.keycode==65):return select_key(event)
+        ent.bind('<Control-KeyPress>',control_key);ent.bind('<Shift-Insert>',paste_key);ent.bind('<<Paste>>',paste_key)
+        menu=tk.Menu(w,tearoff=False);menu.add_command(label='วาง API Key / Paste',command=paste_key);menu.add_command(label='เลือกทั้งหมด / Select all',command=select_key);menu.add_command(label='ล้าง / Clear',command=lambda:key.set(''))
+        def popup(event):
+            try:menu.tk_popup(event.x_root,event.y_root)
+            finally:menu.grab_release()
+        ent.bind('<Button-3>',popup)
+        self.button(fieldrow,'วาง API Key',paste_key,True).pack(side='left',padx=(6,0))
+        show=tk.BooleanVar();tk.Checkbutton(w,text='แสดง API Key',variable=show,command=lambda:ent.configure(show='' if show.get() else '•'),bg=self.bg,fg=self.fg,selectcolor=self.panel,activebackground=self.bg,activeforeground=self.fg).pack(anchor='w',padx=24)
+        key.trace_add('write',count_key);count_key();self.label(w,textvariable=hint,fg=self.muted,size=10,wraplength=610,justify='left').pack(anchor='w',padx=24)
+        w.after_idle(ent.focus_set)
         self.label(w,'Gemini model ID',bold=True).pack(anchor='w',padx=24,pady=(8,2));model=tk.StringVar(value=self.model);ttk.Combobox(w,textvariable=model,values=MODELS).pack(fill='x',padx=24)
         enable=tk.BooleanVar(value=self.ai_enabled);tk.Checkbutton(w,text='เปิด Cloud AI สำหรับเซสชันนี้',variable=enable,bg=self.bg,fg=self.fg,selectcolor=self.panel).pack(anchor='w',padx=24,pady=8)
         def test():
@@ -241,7 +269,7 @@ class Polish:
         self.button(bar,'บันทึก / Apply',apply,True).pack(side='left',padx=3)
         self.label(w,'ไม่บันทึก Key ลงไฟล์ ต้องกรอกใหม่เมื่อเปิดโปรแกรมอีกครั้ง',fg=self.muted).pack(pady=4)
     def splash(self):
-        w=tk.Toplevel(self);w.overrideredirect(True);w.configure(bg='#211A34');ww,hh=520,340;w.geometry(f'{ww}x{hh}+{(self.winfo_screenwidth()-ww)//2}+{(self.winfo_screenheight()-hh)//2}');im=Image.open(e.ROOT/'assets/app_dark.png').convert('RGBA');im.thumbnail((120,120));w.art=ImageTk.PhotoImage(im);tk.Label(w,image=w.art,bg='#211A34').pack(pady=(28,5));tk.Label(w,text='PDF REO Studio',fg='white',bg='#211A34',font=(self.family,26,'bold')).pack();tk.Label(w,text='GOVERNMENT EDITION  •  0.4.2',fg='#C4B5FD',bg='#211A34',font=(self.family,11)).pack(pady=6);p=ttk.Progressbar(w,mode='indeterminate',length=360);p.pack(pady=15);p.start(14);self.withdraw()
+        w=tk.Toplevel(self);w.overrideredirect(True);w.configure(bg='#211A34');ww,hh=520,340;w.geometry(f'{ww}x{hh}+{(self.winfo_screenwidth()-ww)//2}+{(self.winfo_screenheight()-hh)//2}');im=Image.open(e.ROOT/'assets/app_dark.png').convert('RGBA');im.thumbnail((120,120));w.art=ImageTk.PhotoImage(im);tk.Label(w,image=w.art,bg='#211A34').pack(pady=(28,5));tk.Label(w,text='PDF REO Studio',fg='white',bg='#211A34',font=(self.family,26,'bold')).pack();tk.Label(w,text='GOVERNMENT EDITION  •  0.4.3',fg='#C4B5FD',bg='#211A34',font=(self.family,11)).pack(pady=6);p=ttk.Progressbar(w,mode='indeterminate',length=360);p.pack(pady=15);p.start(14);self.withdraw()
         def done():p.stop();w.destroy();self.deiconify()
         self.after(650,done)
     @staticmethod
