@@ -92,16 +92,19 @@ def text_box(page,rect,text,hexcode='#111111',size=14):
     result=page.insert_htmlbox(rect,html.escape(text).replace('\n','<br>'),css=css,scale_low=0)
     if result[0]<0: raise ValueError('กล่องข้อความเล็กเกินไป')
 
+def markup_quads(page,rect):
+    r=fitz.Rect(rect);r.normalize();qs=[]
+    for block in page.get_text('dict',clip=r)['blocks']:
+        for line in block.get('lines',[]):
+            b=fitz.Rect(line['bbox']) & r
+            if not b.is_empty: qs.append(fitz.Quad(b.tl,b.tr,b.bl,b.br))
+    return qs or [fitz.Quad(r.tl,r.tr,r.bl,r.br)]
+
 def annotate(page,tool,rect,hexcode='#FACC15',opacity=.45,width=2,text='',points=None):
     c=color(hexcode); r=fitz.Rect(rect); r.normalize(); a=None
     if tool in ('highlight','underline','strike'):
         # area selection: use actual text line fragments when possible, otherwise rectangle for scans
-        qs=[]
-        for block in page.get_text('dict',clip=r)['blocks']:
-            for line in block.get('lines',[]):
-                b=fitz.Rect(line['bbox']) & r
-                if not b.is_empty: qs.append(fitz.Quad(b.tl,b.tr,b.bl,b.br))
-        if not qs: qs=[fitz.Quad(r.tl,r.tr,r.bl,r.br)]
+        qs=markup_quads(page,r)
         a={'highlight':page.add_highlight_annot,'underline':page.add_underline_annot,'strike':page.add_strikeout_annot}[tool](qs)
     elif tool=='pen': a=page.add_ink_annot([[tuple(p) for p in points]])
     elif tool=='note': a=page.add_text_annot(r.tl,text,icon='Note')
