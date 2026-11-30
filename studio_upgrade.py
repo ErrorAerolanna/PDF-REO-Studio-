@@ -13,6 +13,33 @@ LINE_KEYS=('home', 'theme', 'select', 'highlight', 'pen', 'note', 'underline', '
 MODELS=('gemini-3.1-flash-lite','gemini-flash-lite-latest')
 DEFAULT_MODEL=MODELS[0]
 
+def list_gemini_models(key):
+    """Fetch the catalog for this key; no document data and no generation request."""
+    import re, urllib.parse
+    key=key.strip()
+    if not key or any(c.isspace() for c in key):raise ValueError('กรุณากรอก Gemini API Key ที่ถูกต้อง')
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs):return None
+    opener=urllib.request.build_opener(NoRedirect());models=set();token='';seen=set()
+    for _ in range(30):
+        params={'pageSize':100}
+        if token:params['pageToken']=token
+        req=urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models?'+urllib.parse.urlencode(params),headers={'x-goog-api-key':key},method='GET')
+        try:
+            with opener.open(req,timeout=25) as res:body=json.load(res)
+        except urllib.error.HTTPError as ex:
+            raise RuntimeError({400:'คำขอหรือ API Key ไม่ถูกต้อง',401:'ยืนยันตัวตนไม่สำเร็จ ตรวจสอบชนิด Key และโปรเจกต์ใน AI Studio',403:'Key หรือโปรเจกต์ไม่มีสิทธิ์เข้าถึง Gemini API',429:'เกินโควตา กรุณาตรวจสอบ AI Studio'}.get(ex.code,'Gemini model list HTTP '+str(ex.code))) from None
+        except (OSError,ValueError):raise RuntimeError('โหลดรายชื่อโมเดลไม่ได้ ตรวจสอบอินเทอร์เน็ต') from None
+        for item in body.get('models',[]):
+            name=item.get('name','').removeprefix('models/')
+            if re.fullmatch(r'gemini-[a-zA-Z0-9.-]{1,100}',name) and 'generateContent' in item.get('supportedGenerationMethods',[]):
+                if not any(v in name.lower().split('-') for v in ('tts','image','embedding','audio','live','robotics')):models.add(name)
+        token=body.get('nextPageToken','')
+        if not token:return sorted(models)
+        if token in seen:raise RuntimeError('รายชื่อโมเดลมีหน้าซ้ำ')
+        seen.add(token)
+    raise RuntimeError('รายชื่อโมเดลมีจำนวนหน้ามากผิดปกติ')
+
 def gemini_ai(key,model,question,context,groups=''):
     import re
     key=key.strip();model=model.strip()
@@ -74,7 +101,7 @@ class Upgrade:
         for w in side.winfo_children():
             if isinstance(w,tk.Button):w.configure(padx=8,pady=3)
         self.option_add('*Font',f'{{{self.family}}} {self.fontsize}')
-        self.title('PDF REO Studio • Government Edition 0.4.4 Beta')
+        self.title('PDF REO Studio • Government Edition 0.4.5 Beta')
     def label(self,p,text='',size=11,bold=False,fg=None,**kw):
         return tk.Label(p,text=text,bg=p.cget('bg'),fg=fg or self.fg,font=(self.family,size,'bold' if bold else 'normal'),**kw)
     def icon(self,key,size=24,line=False,active=False):
@@ -196,7 +223,7 @@ class Upgrade:
             if i!=self.page:self.page=i;self.refresh_notes()
         self.draw_annotation_selection()
     def refresh_notes(self):
-        self._scrolling=True;self.pages.selection_clear(0,'end');self.pages.selection_set(self.page);self.pages.see(self.page);self._scrolling=False;self.notes.delete(0,'end');self.annots=[]
+        self._scrolling=True;self.pages.selection_clear(0,'end');self.pages.selection_set(self.page);self.pages.see(self.page);self._scrolling=False;self.notes.delete(0,'end');self.annots=[];self._notes_identity=(self.doc,self.page,self.doc.page_xref(self.page))
         for a in self.doc[self.page].annots() or []:
             self.annots.append(a.xref);self.notes.insert('end',f'{a.info.get("subject") or a.type[1]}  {a.info.get("content", "")[:40]}')
         sel=self.selected_annotation()
@@ -215,7 +242,7 @@ class Upgrade:
         i,xref=sel
         if not 0<=i<len(self.doc):return None
         try:
-            p=self.doc[i];a=p.load_annot(xref)
+            p=self.doc[i];a=next((a for a in p.annots() or () if a.xref==xref),None)
             if a is not None:return i,xref
         except (ValueError,RuntimeError):pass
         return None
@@ -247,14 +274,16 @@ class Upgrade:
         self.canvas.tag_raise('annotation_selection')
     def select_note_from_list(self,ev=None):
         if self.notes.curselection():
-            xref=self.annots[self.notes.curselection()[0]];self.select_tool('select');self.set_annotation_selection(self.page,xref)
+            target=self._note_target()
+            if target:self.select_tool('select');self.set_annotation_selection(target[0],target[2])
     def annotation_double_click(self,ev):
         if self.tool=='select' and self.selected_annotation():
             self.trace=[];self.drag_xref=None;self.edit_selected_note();return 'break'
     def edit_selected_note(self):
         if self.busy:return
         sel=self.selected_annotation()
-        if not sel and self.notes.curselection():sel=(self.page,self.annots[self.notes.curselection()[0]])
+        if not sel:
+            target=self._note_target();sel=(target[0],target[2]) if target else None
         if not sel:return
         i,xref=sel;p=self.doc[i];a=p.load_annot(xref)
         if not e.editable_annotation(a):return self.show_content(a.info.get('content') or a.type[1])
@@ -329,9 +358,37 @@ class Upgrade:
             if val and val.strip():self.edit(lambda:e.overlay(self.doc[self.page],r,val,t,'#27213A' if t=='note' else self.ink,max(11,self.width.get()*4)))
     def show_content(self,content):
         w=self.dialog(self.tr('รายละเอียดคำอธิบาย','Comment details'),'540x310');t=self.text_widget(w);t.pack(fill='both',expand=True,padx=14,pady=14);t.insert('1.0',content);t.configure(state='disabled')
+    def _note_target(self):
+        if self.busy or not self.doc or self.view!='editor' or not self.notes.curselection():return None
+        identity=getattr(self,'_notes_identity',None)
+        if not identity or identity[0] is not self.doc or identity[1]!=self.page or identity[2]!=self.doc.page_xref(self.page):return None
+        idx=self.notes.curselection()[0]
+        if idx>=len(self.annots):return None
+        xref=self.annots[idx]
+        if not any(x[0]==xref for x in self.doc[self.page].annot_xrefs()):return None
+        return (self.page,identity[2],xref)
+    def delete_note(self):
+        if self.busy or not self.doc:return
+        target=self._note_target()
+        if target is None:
+            self.clear_annotation_selection();self.refresh_notes();self.status.set(self.tr('กรุณาเลือกคำอธิบายใหม่','Select the comment again'));return
+        i,px,xref=target
+        self.clear_annotation_selection()
+        def remove():
+            # Isolate MuPDF page/annotation caches, and publish the new live document only on success.
+            candidate=fitz.open(stream=self.doc.tobytes(garbage=0,deflate=True),filetype='pdf')
+            try:e.delete_annotation(candidate,i,px,xref)
+            except Exception:
+                candidate.close();raise
+            old=self.doc;self.doc=candidate;old.close()
+        self.edit(remove)
+        self.refresh_notes()
     def show_note(self):
-        if self.notes.curselection():
-            p=self.doc[self.page];a=p.load_annot(self.annots[self.notes.curselection()[0]]);self.show_content(a.info.get('content') or a.type[1])
+        target=self._note_target()
+        if target:
+            p=self.doc[target[0]];a=next((a for a in p.annots() or () if a.xref==target[2]),None)
+            if a:self.show_content(a.info.get('content') or a.type[1])
+        elif self.doc and not self.busy:self.clear_annotation_selection();self.refresh_notes()
     def signature(self):
         path=fd.askopenfilename(filetypes=IMG,parent=self)
         if path:self.signature_path=path;self.select_tool('signature');self.status.set(self.tr('ลากกล่องเพื่อวางลายเซ็น แล้วใช้ เลือก / ย้าย','Drag to place signature, then Select / Move'))

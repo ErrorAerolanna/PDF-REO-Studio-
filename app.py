@@ -6,7 +6,7 @@ import os, sys, threading, tempfile, traceback
 import fitz
 from PIL import Image, ImageTk, ImageOps
 import engine as e
-APP='PDF REO Studio'; VERSION='0.4.4'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
+APP='PDF REO Studio'; VERSION='0.4.5'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
 PALETTE=['#FDE047','#FB923C','#F472B6','#C084FC','#60A5FA','#4ADE80','#22D3EE','#F87171','#A78BFA','#FFFFFF','#111111','#2563EB','#16A34A','#DC2626','#F59E0B','#64748B']
 TOOLS=[('select','เลือก'),('highlight','ไฮไลต์'),('pen','ปากกา'),('note','โน้ต'),('underline','ขีดใต้'),('strike','ขีดฆ่า'),('text','ข้อความ'),('rect','สี่เหลี่ยม'),('ellipse','วงกลม'),('arrow','ลูกศร'),('redact','ปกปิด'),('erase','ลบ Annotation')]
 class BaseStudio(tk.Tk):
@@ -200,10 +200,11 @@ class BaseStudio(tk.Tk):
         if not src:return
         dst.append((self.doc.tobytes(garbage=0,deflate=True),self.page));data,i=src.pop();self.doc.close();self.doc=fitz.open(stream=data,filetype='pdf');self.page=min(i,len(self.doc)-1);self.dirty=True;self.render()
     def edit(self,fn):
+        previous_undo=list(self.undo);previous_redo=list(self.redo);was_dirty=self.dirty
         self.checkpoint()
         try:fn();self.dirty=True;self.render()
         except Exception as ex:
-            data,i=self.undo.pop();self.doc.close();self.doc=fitz.open(stream=data,filetype='pdf');self.page=i;self.render();mb.showerror(APP,str(ex))
+            data,i=self.undo[-1];self.undo=previous_undo;self.redo=previous_redo;self.doc.close();self.doc=fitz.open(stream=data,filetype='pdf');self.page=i;self.dirty=was_dirty;self.render();mb.showerror(APP,str(ex))
     def end(self,ev):
         if not getattr(self,'trace',None):return
         coords=self.trace+[self.pos(ev)];self.trace=[];self.canvas.delete('gesture');t=self.tool

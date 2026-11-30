@@ -1,3 +1,7 @@
+# รุ่นล่าสุด v0.4.5 — Annotation & Gemini Compatibility Hotfix
+
+อ่าน [RELEASE_045.md](RELEASE_045.md) และ [UX_AUDIT_50_TH.md](UX_AUDIT_50_TH.md) ก่อนทดสอบ.
+
 # รุ่นล่าสุด v0.4.4 — Precision Tools
 
 อ่าน `PROJECT_HANDOFF_TH.md` สำหรับคู่มือครบถ้วน และ `RELEASE_044.md` สำหรับการเปลี่ยนแปลงล่าสุด. ส่วนที่ตามมาคือประวัติรุ่นเก่า.

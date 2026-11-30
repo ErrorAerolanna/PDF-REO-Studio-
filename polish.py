@@ -18,7 +18,7 @@ class Polish:
             self.favorites=prefs.get('favorites',[]);self.recovery_enabled=bool(prefs.get('recovery',False))
         except (OSError,ValueError):pass
         super().build()
-        self.title('PDF REO Studio • Government Edition 0.4.4 Beta')
+        self.title('PDF REO Studio • Government Edition 0.4.5 Beta')
     def save_workspace(self):
         p=self.pref/'workspace.json';p.write_text(json.dumps({'favorites':self.favorites,'recovery':self.recovery_enabled}),encoding='utf-8')
     def toggle_favorite(self,key):
@@ -213,8 +213,8 @@ class Polish:
         for name,fn,key in [('90°',lambda:rotate(90),'cw'),('−90°',lambda:rotate(-90),'ccw'),('↑',lambda:move(-1),'prev'),('↓',lambda:move(1),'next'),(self.tr('ลบ','Delete'),remove,'delete'),(self.tr('หน้าว่าง','Blank'),blank,'organize'),(self.tr('แทรก PDF','Insert PDF'),insert,'organize'),(self.tr('ปิด','Done'),w.destroy,'save')]:self.button(bar,name,fn,icon_key=key,icon_line=True).pack(side='left',padx=2)
         self.button(pager,'◀',lambda:step(-1)).pack(side='right');self.button(pager,'▶',lambda:step(1)).pack(side='right');refresh()
     def ai_setup(self):
-        from studio_upgrade import gemini_ai, MODELS
-        w=self.dialog('Gemini AI Setup','700x590');art=self.icon('ai',80);a=tk.Label(w,image=art,bg=self.bg);a.image=art;a.pack(pady=8)
+        from studio_upgrade import gemini_ai, list_gemini_models, MODELS
+        w=self.dialog('Gemini AI Setup','760x680');art=self.icon('ai',80);a=tk.Label(w,image=art,bg=self.bg);a.image=art;a.pack(pady=8)
         self.label(w,'REO Assistant • Google Gemini',19,True).pack()
         self.label(w,'ประมวลผลออนไลน์ ไม่ต้องลงโมเดล AI ในเครื่อง\nFree Tier มีโควตา ห้ามส่งข้อมูลลับหรือข้อมูลส่วนบุคคล',fg=self.muted,wraplength=600,justify='center').pack(pady=8)
         self.label(w,'API Key (เก็บในหน่วยความจำเท่านั้น)',bold=True).pack(anchor='w',padx=24)
@@ -248,16 +248,39 @@ class Polish:
         show=tk.BooleanVar();tk.Checkbutton(w,text='แสดง API Key',variable=show,command=lambda:ent.configure(show='' if show.get() else '•'),bg=self.bg,fg=self.fg,selectcolor=self.panel,activebackground=self.bg,activeforeground=self.fg).pack(anchor='w',padx=24)
         key.trace_add('write',count_key);count_key();self.label(w,textvariable=hint,fg=self.muted,size=10,wraplength=610,justify='left').pack(anchor='w',padx=24)
         w.after_idle(ent.focus_set)
-        self.label(w,'Gemini model ID',bold=True).pack(anchor='w',padx=24,pady=(8,2));model=tk.StringVar(value=self.model);ttk.Combobox(w,textvariable=model,values=MODELS).pack(fill='x',padx=24)
+        self.label(w,'Gemini model ID',bold=True).pack(anchor='w',padx=24,pady=(8,2));model=tk.StringVar(value=self.model)
+        modelrow=self.frame(w,self.bg);modelrow.pack(fill='x',padx=24)
+        combo=ttk.Combobox(modelrow,textvariable=model,values=tuple(dict.fromkeys((self.model,*MODELS))));combo.pack(side='left',fill='x',expand=True)
+        model_status=tk.StringVar(value='พิมพ์ Model ID เองได้ หรือโหลดรายการจาก Google • รายการไม่ได้ยืนยันโควตาฟรี')
+        def fetch_models():
+            k=key.get().strip()
+            if not k:return mb.showwarning('Gemini','กรุณากรอก API Key ก่อน',parent=w)
+            if not mb.askyesno('Gemini','ตรวจสอบรายชื่อโมเดลจาก Google โดยส่งเฉพาะ API Key (ไม่ส่งเอกสาร) หรือไม่?',parent=w,default='no'):return
+            def done(items):
+                if not w.winfo_exists():return
+                combo.configure(values=items)
+                model_status.set(f'พบ {len(items)} โมเดลสำหรับ generateContent • โปรดเลือกและทดสอบก่อนใช้' if items else 'ไม่พบโมเดลที่ตรงตัวกรอง • พิมพ์ ID เองได้')
+                if model.get() not in items and items:model_status.set(model_status.get()+' • รุ่นเดิมไม่อยู่ในรายการ')
+            self.job(lambda:list_gemini_models(k),done)
+        self.button(modelrow,'โหลดรายชื่อโมเดล',fetch_models).pack(side='left',padx=(6,0))
+        self.label(w,textvariable=model_status,fg=self.muted,size=10,wraplength=690,justify='left').pack(anchor='w',padx=24,pady=3)
         enable=tk.BooleanVar(value=self.ai_enabled);tk.Checkbutton(w,text='เปิด Cloud AI สำหรับเซสชันนี้',variable=enable,bg=self.bg,fg=self.fg,selectcolor=self.panel).pack(anchor='w',padx=24,pady=8)
         def test():
             if not mb.askyesno('Gemini','ส่งข้อความทดสอบทั่วไปไป Google (ไม่ส่งเอกสาร) หรือไม่?',parent=w,default='no'):return
-            k,m=key.get().strip(),model.get().strip();self.job(lambda:gemini_ai(k,m,'ตอบคำว่า OK เท่านั้น','Connection test, no document'),lambda v:mb.showinfo('Gemini','เชื่อมต่อสำเร็จ: '+v[:200],parent=w))
+            k,m=key.get().strip(),model.get().strip()
+            def tested(v):
+                if w.winfo_exists():
+                    model_status.set('ทดสอบข้อความสำเร็จ: '+m+' • ยังต้องทดสอบ OCR ภาพ')
+                    mb.showinfo('Gemini','เชื่อมต่อสำเร็จ กรุณาติ๊กเปิด Cloud AI แล้วกด Apply',parent=w)
+            self.job(lambda:gemini_ai(k,m,'ตอบคำว่า OK เท่านั้น','Connection test, no document'),tested)
         def apply():
             k,m=key.get().strip(),model.get().strip()
             import re
             if enable.get() and not k:return mb.showwarning('Gemini','กรุณากรอก API Key',parent=w)
             if not re.fullmatch(r'gemini-[a-zA-Z0-9.-]{1,100}',m):return mb.showwarning('Gemini','กรุณาระบุ Gemini model ID',parent=w)
+            if k and not enable.get():
+                if not mb.askyesno('Gemini','ยังไม่ได้เปิด Cloud AI ต้องการเปิดใช้งานสำหรับเซสชันนี้หรือไม่? เลือก No เพื่อปิด AI',parent=w,default='no'):k=''
+                else:enable.set(True)
             self.ai_enabled=bool(enable.get());self.ai_key=k if self.ai_enabled else '';self.model=m
             path=self.pref/'settings.json'
             try:data=json.loads(path.read_text(encoding='utf-8'))
@@ -269,7 +292,7 @@ class Polish:
         self.button(bar,'บันทึก / Apply',apply,True).pack(side='left',padx=3)
         self.label(w,'ไม่บันทึก Key ลงไฟล์ ต้องกรอกใหม่เมื่อเปิดโปรแกรมอีกครั้ง',fg=self.muted).pack(pady=4)
     def splash(self):
-        w=tk.Toplevel(self);w.overrideredirect(True);w.configure(bg='#211A34');ww,hh=520,340;w.geometry(f'{ww}x{hh}+{(self.winfo_screenwidth()-ww)//2}+{(self.winfo_screenheight()-hh)//2}');im=Image.open(e.ROOT/'assets/app_dark.png').convert('RGBA');im.thumbnail((120,120));w.art=ImageTk.PhotoImage(im);tk.Label(w,image=w.art,bg='#211A34').pack(pady=(28,5));tk.Label(w,text='PDF REO Studio',fg='white',bg='#211A34',font=(self.family,26,'bold')).pack();tk.Label(w,text='GOVERNMENT EDITION  •  0.4.4',fg='#C4B5FD',bg='#211A34',font=(self.family,11)).pack(pady=6);p=ttk.Progressbar(w,mode='indeterminate',length=360);p.pack(pady=15);p.start(14);self.withdraw()
+        w=tk.Toplevel(self);w.overrideredirect(True);w.configure(bg='#211A34');ww,hh=520,340;w.geometry(f'{ww}x{hh}+{(self.winfo_screenwidth()-ww)//2}+{(self.winfo_screenheight()-hh)//2}');im=Image.open(e.ROOT/'assets/app_dark.png').convert('RGBA');im.thumbnail((120,120));w.art=ImageTk.PhotoImage(im);tk.Label(w,image=w.art,bg='#211A34').pack(pady=(28,5));tk.Label(w,text='PDF REO Studio',fg='white',bg='#211A34',font=(self.family,26,'bold')).pack();tk.Label(w,text='GOVERNMENT EDITION  •  0.4.5',fg='#C4B5FD',bg='#211A34',font=(self.family,11)).pack(pady=6);p=ttk.Progressbar(w,mode='indeterminate',length=360);p.pack(pady=15);p.start(14);self.withdraw()
         def done():p.stop();w.destroy();self.deiconify()
         self.after(650,done)
     @staticmethod

@@ -1,5 +1,5 @@
 """Local PDF operations. All output paths are new files; original is never overwritten."""
-import os, sys, re, html, tempfile, subprocess, shutil
+import os, sys, re, html, tempfile, subprocess, shutil, uuid
 from pathlib import Path
 from contextlib import contextmanager
 import fitz
@@ -186,7 +186,7 @@ def overlay(page,rect,text='',kind='text',hexcode='#202020',size=15,image_path=N
         # Raw annotation object: never schedule a default APPROVED stamp appearance regeneration.
         x=d.get_new_xref();pdfrect=r * ~p.transformation_matrix
         bounds=' '.join(str(v) for v in pdfrect)
-        d.update_object(x,f'<< /Type /Annot /Subtype /Stamp /Name /REO /Rect [{bounds}] /P {p.xref} 0 R /F 4 /AP << /N {wrapper} 0 R >> /Contents {fitz.get_pdf_str(text or "Signature / image")} /Subj {fitz.get_pdf_str("REO:"+kind)} /T (PDF REO Studio) >>')
+        d.update_object(x,f'<< /Type /Annot /Subtype /Stamp /Name /REO /NM (reo-{uuid.uuid4().hex}) /Rect [{bounds}] /P {p.xref} 0 R /F 4 /AP << /N {wrapper} 0 R >> /Contents {fitz.get_pdf_str(text or "Signature / image")} /Subj {fitz.get_pdf_str("REO:"+kind)} /T (PDF REO Studio) >>')
         typ,arr=d.xref_get_key(p.xref,'Annots')
         if typ=='xref':
             ax=int(arr.split()[0]);arr=d.xref_object(ax);d.update_object(ax,arr.strip()[:-1]+f' {x} 0 R ]')
@@ -324,3 +324,18 @@ def office_to_pdf(path,out):
         root=Path(tmp);profile=(root/'profile').as_uri();proc=subprocess.run([exe,'-env:UserInstallation='+profile,'--headless','--convert-to','pdf','--outdir',tmp,str(Path(path).resolve())],capture_output=True,timeout=180,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));res=root/(Path(path).stem+'.pdf')
         if proc.returncode or not res.exists():raise RuntimeError('Office conversion failed: '+proc.stderr.decode('utf-8','replace'))
         with open_pdf(res) as d:return save_verified(d,out)
+
+
+def delete_annotation(doc, page_index, page_xref, annot_xref):
+    """Resolve a fresh page and exact annotation; never guess from position or list index."""
+    if not 0 <= page_index < len(doc) or doc.page_xref(page_index) != page_xref:
+        raise ValueError('หน้าที่เลือกเปลี่ยนไป กรุณาเลือกคำอธิบายใหม่')
+    page=doc[page_index]
+    if not any(x[0]==annot_xref for x in page.annot_xrefs()):
+        raise ValueError('ไม่พบคำอธิบายที่เลือกในหน้านี้ กรุณาเลือกใหม่')
+    annot=next((a for a in page.annots() or () if a.xref==annot_xref),None)
+    if annot is None:
+        raise ValueError('ไม่สามารถโหลดคำอธิบายที่เลือก กรุณาเลือกใหม่')
+    page.delete_annot(annot)
+    if any(x[0]==annot_xref for x in page.annot_xrefs()):
+        raise RuntimeError('ลบคำอธิบายไม่สำเร็จ งานเดิมยังคงอยู่')
