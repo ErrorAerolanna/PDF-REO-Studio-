@@ -6,7 +6,7 @@ import os, sys, threading, tempfile, traceback
 import fitz
 from PIL import Image, ImageTk, ImageOps
 import engine as e
-APP='PDF REO Studio'; VERSION='0.4.5'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
+APP='PDF REO Studio'; VERSION='0.5.0'; PDF=[('PDF','*.pdf')]; IMG=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')]
 PALETTE=['#FDE047','#FB923C','#F472B6','#C084FC','#60A5FA','#4ADE80','#22D3EE','#F87171','#A78BFA','#FFFFFF','#111111','#2563EB','#16A34A','#DC2626','#F59E0B','#64748B']
 TOOLS=[('select','เลือก'),('highlight','ไฮไลต์'),('pen','ปากกา'),('note','โน้ต'),('underline','ขีดใต้'),('strike','ขีดฆ่า'),('text','ข้อความ'),('rect','สี่เหลี่ยม'),('ellipse','วงกลม'),('arrow','ลูกศร'),('redact','ปกปิด'),('erase','ลบ Annotation')]
 class BaseStudio(tk.Tk):
@@ -350,8 +350,11 @@ from studio_upgrade import Upgrade
 from polish import Polish
 from pro_ui import Professional
 from precision_tools import PrecisionTools
+from editor_v050 import EditorV050
+from tools_v050 import ToolsV050
+import win_native as wn
 
-class Studio(PrecisionTools, Professional, Polish, Upgrade, BaseStudio):
+class Studio(ToolsV050, EditorV050, PrecisionTools, Professional, Polish, Upgrade, BaseStudio):
     pass
 
 def self_test(mode,log):
@@ -384,10 +387,11 @@ def self_test(mode,log):
                     app.ribbon_switch(ribbon);app.update()
                 app.rotate(90);app.rotate(90);assert app.doc[0].rotation==180
                 app.rotate(-90);app.rotate(-90);assert app.doc[0].rotation==0
-                app.edit(lambda:e.overlay(app.doc[0],fitz.Rect(45,240,300,330),'ตรวจสอบเอกสาร','note'))
+                app.edit(lambda:e.overlay(app.doc[0],fitz.Rect(45,240,300,330),'ตรวจสอบเอกสาร','note',style={'font':'IBM Plex Sans Thai','size':16,'bold':True,'italic':True,'underline':True,'align':'center','color':'#1D4ED8','bg_color':'#DBEAFE','border_color':'#2563EB','border_width':1.2}))
                 page=app.doc[0];note=next(a.xref for a in page.annots() if a.info.get('subject')=='REO:note');del page
-                app.edit(lambda:e.revise_annotation(app.doc[0],note,fitz.Rect(65,255,340,365),'แก้ไขโน้ตภาษาไทย'))
+                app.edit(lambda:e.revise_annotation(app.doc[0],note,fitz.Rect(65,255,340,365),'แก้ไขโน้ตภาษาไทย',style={'size':18,'bold':True}))
                 app.edit(lambda:e.move_annotation(app.doc[0],note,10,10))
+                app.edit(lambda:e.add_page_numbers(app.doc,fmt='หน้า {n}/{total}',thai_digits=True))
                 e.save_verified(app.doc,tmp/'verified.pdf')
                 with fitz.open(tmp/'verified.pdf') as checked:
                     page=checked[0];annot=page.load_annot(note);assert annot.info.get('content')=='แก้ไขโน้ตภาษาไทย' and abs(annot.rect.x0-75)<.1;del annot,page
@@ -410,4 +414,10 @@ def self_test(mode,log):
         Path(log).write_text(traceback.format_exc(),encoding='utf-8');return 1
 if __name__=='__main__':
     if len(sys.argv)==4 and sys.argv[1]=='--self-test':sys.exit(self_test(sys.argv[2],sys.argv[3]))
-    app=Studio();app.splash();app.mainloop()
+    wn.enable_high_dpi()
+    app=Studio()
+    initial_pdf=next((arg for arg in sys.argv[1:] if arg.lower().endswith('.pdf') and Path(arg).is_file()),None)
+    app.splash()
+    if initial_pdf:
+        app.after(700,lambda:app.open(initial_pdf))
+    app.mainloop()

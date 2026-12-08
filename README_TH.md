@@ -1,4 +1,8 @@
-# รุ่นล่าสุด v0.4.5 — Annotation & Gemini Compatibility Hotfix
+# รุ่นล่าสุด v0.5.0 — Rich Text Note/Text, All-Menu Upgrade & Windows Desktop Polish
+
+อ่าน [RELEASE_050.md](RELEASE_050.md) สำหรับรายการอัปเกรดทั้งหมด (Rich Text โน้ต/ข้อความ, Multi-Tab, Properties, Find Bar, ตราประทับ/เลขไทย, ฟอร์ม Checkbox, DPAPI Key, High-DPI, Open With `.pdf` และ GitHub Release อัตโนมัติ)
+
+# รุ่นก่อนหน้า v0.4.5 — Annotation & Gemini Compatibility Hotfix
 
 อ่าน [RELEASE_045.md](RELEASE_045.md) และ [UX_AUDIT_50_TH.md](UX_AUDIT_50_TH.md) ก่อนทดสอบ.
 

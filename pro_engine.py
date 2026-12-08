@@ -19,14 +19,55 @@ def tess_args():
     data=e.ROOT/'vendor'/'tesseract'/'tessdata'
     return [exe], (['--tessdata-dir',str(data)] if data.exists() else [])
 
-def page_image(page,dpi=300,rotation=0,clean=False):
-    if dpi not in (150,200,300,400,600):raise ValueError('Invalid DPI')
-    # Explicit limit avoids exhausting RAM on unusually large PDF pages.
-    if page.rect.width*page.rect.height*(dpi/72)**2>65_000_000:raise ValueError('หน้ากระดาษใหญ่เกินไป กรุณาลด DPI')
-    p=page.get_pixmap(dpi=dpi,alpha=False,annots=False)
-    im=Image.frombytes('RGB',(p.width,p.height),p.samples)
-    if rotation:im=im.rotate(-rotation,expand=True,fillcolor='white')
-    if clean:im=ImageOps.autocontrast(ImageOps.grayscale(im),cutoff=1).filter(ImageFilter.SHARPEN)
+def deskew_image(im, max_angle=6.0, step=0.5):
+    """Estimate and correct small page skew using horizontal projection variance (pure Pillow)."""
+    gray = ImageOps.grayscale(im)
+    # Downsample for fast angle estimation.
+    thumb = gray.copy()
+    thumb.thumbnail((420, 420))
+    best_angle = 0.0
+    best_score = -1.0
+    angle = -max_angle
+    while angle <= max_angle + 1e-6:
+        rot = thumb.rotate(angle, resample=Image.Resampling.BILINEAR, fillcolor=255)
+        w, h = rot.size
+        pix = rot.tobytes()
+        row_sums = [sum(255 - pix[y * w + x] for x in range(0, w, 2)) for y in range(0, h, 2)]
+        mean = sum(row_sums) / max(1, len(row_sums))
+        var = sum((v - mean) ** 2 for v in row_sums)
+        if var > best_score:
+            best_score = var
+            best_angle = angle
+        angle += step
+    if abs(best_angle) < 0.4:
+        return im
+    return im.rotate(best_angle, expand=True, resample=Image.Resampling.BICUBIC, fillcolor='white')
+
+
+def page_image(page, dpi=300, rotation=0, clean=False, deskew=False, crop_box=None):
+    if dpi not in (150, 200, 300, 400, 600):
+        raise ValueError('Invalid DPI')
+    if page.rect.width * page.rect.height * (dpi / 72) ** 2 > 65_000_000:
+        raise ValueError('หน้ากระดาษใหญ่เกินไป กรุณาลด DPI')
+    p = page.get_pixmap(dpi=dpi, alpha=False, annots=False)
+    im = Image.frombytes('RGB', (p.width, p.height), p.samples)
+    if rotation:
+        im = im.rotate(-rotation, expand=True, fillcolor='white')
+    if crop_box is not None:
+        x0, y0, x1, y1 = crop_box
+        w, h = im.size
+        box = (
+            max(0, min(w - 2, round(x0 * w))),
+            max(0, min(h - 2, round(y0 * h))),
+            max(2, min(w, round(x1 * w))),
+            max(2, min(h, round(y1 * h))),
+        )
+        if box[2] - box[0] >= 12 and box[3] - box[1] >= 12:
+            im = im.crop(box)
+    if deskew:
+        im = deskew_image(im)
+    if clean:
+        im = ImageOps.autocontrast(ImageOps.grayscale(im), cutoff=1).filter(ImageFilter.SHARPEN)
     return im
 
 def offline_ocr(im,dpi=300,lang='tha+eng',mode='auto'):
@@ -70,18 +111,43 @@ def gemini_vision(key,model,im):
     if not text:raise RuntimeError('Gemini ไม่พบข้อความ')
     return text
 
-def recognize(data,indices,provider='Offline quality',dpi=300,lang='tha+eng',rotation=0,clean=False,key='',model=''):
-    result=[]
-    with fitz.open(stream=data,filetype='pdf') as doc:
+def recognize(data, indices, provider='Offline quality', dpi=300, lang='tha+eng', rotation=0, clean=False, key='', model='', deskew=False, crop_box=None):
+    result = []
+    with fitz.open(stream=data, filetype='pdf') as doc:
         for i in indices:
-            im=page_image(doc[i],dpi,rotation,clean)
-            if provider in ('Gemini Vision','Hybrid'):
-                row={'text':gemini_vision(key,model,im),'confidence':None,'alternatives':[]}
-                if provider=='Hybrid':
-                    local=offline_ocr(im,dpi,lang,'quality');row['alternatives']=[local['text']]+local['alternatives']
-            else:row=offline_ocr(im,dpi,lang,{'Offline quality':'quality','Offline auto':'auto','Offline block':'block','Offline sparse':'sparse'}[provider])
-            row['page']=i+1;result.append(row)
+            im = page_image(doc[i], dpi, rotation, clean, deskew=deskew, crop_box=crop_box)
+            if provider in ('Gemini Vision', 'Hybrid'):
+                row = {'text': gemini_vision(key, model, im), 'confidence': None, 'alternatives': []}
+                if provider == 'Hybrid':
+                    local = offline_ocr(im, dpi, lang, 'quality')
+                    row['alternatives'] = [local['text']] + local['alternatives']
+            else:
+                row = offline_ocr(im, dpi, lang, {'Offline quality': 'quality', 'Offline auto': 'auto', 'Offline block': 'block', 'Offline sparse': 'sparse'}[provider])
+            row['page'] = i + 1
+            result.append(row)
     return result
+
+
+def create_searchable_pdf_from_text(data, pages_text, out, dpi=200):
+    """Build a searchable PDF embedding page images + hidden Unicode text layer from edited/Gemini text."""
+    e.fresh(out)
+    with fitz.open(stream=data, filetype='pdf') as src, fitz.open() as dst:
+        for page_idx, text in pages_text:
+            if not 0 <= page_idx < len(src):
+                continue
+            sp = src[page_idx]
+            im = page_image(sp, dpi=dpi, rotation=0, clean=False)
+            buf = io.BytesIO()
+            im.save(buf, format='JPEG', quality=88)
+            dp = dst.new_page(width=sp.rect.width, height=sp.rect.height)
+            # Insert transparent-text layer first, then page image overlay so text is selectable/searchable behind image.
+            if (text or '').strip():
+                try:
+                    e.text_box(dp, dp.rect + (12, 12, -12, -12), text, '#FFFFFF', 10)
+                except ValueError:
+                    e.text_box(dp, dp.rect + (6, 6, -6, -6), text[:12000], '#FFFFFF', 7)
+            dp.insert_image(dp.rect, stream=buf.getvalue(), overlay=True)
+        return str(e.save(dst, out))
 
 def page_selection(value,n,current=0,parity='All',reverse=False):
     if value.strip().lower()=='all':indices=list(range(n))
@@ -238,12 +304,24 @@ def synthesize(text,out,provider='Bundled Thai',rate=0):
         with joined.open('rb') as src,out.open('xb') as dst:shutil.copyfileobj(src,dst)
     return str(out)
 
-def crop_page(doc,index,mm):
+def crop_page(doc, index, mm):
     """Crop from all four visible edges. Cropping is not permanent redaction."""
-    if mm<0:raise ValueError('Invalid margin')
-    page=doc[index];r=page.cropbox;pad=mm*72/25.4
-    if min(r.width,r.height)<=2*pad+2:raise ValueError('Crop exceeds page size')
-    page.set_cropbox(fitz.Rect(r.x0+pad,r.y0+pad,r.x1-pad,r.y1-pad))
+    crop_page_margins(doc, [index], mm, mm, mm, mm)
+
+
+def crop_page_margins(doc, indices, top_mm, bottom_mm, left_mm, right_mm):
+    """Crop independent top/bottom/left/right margins (in mm) on selected pages."""
+    if min(top_mm, bottom_mm, left_mm, right_mm) < 0:
+        raise ValueError('Invalid margin')
+    t, b, l, ri = [v * 72 / 25.4 for v in (top_mm, bottom_mm, left_mm, right_mm)]
+    for index in indices:
+        if not 0 <= index < len(doc):
+            continue
+        page = doc[index]
+        r = page.cropbox
+        if r.width <= l + ri + 4 or r.height <= t + b + 4:
+            raise ValueError('Crop exceeds page size')
+        page.set_cropbox(fitz.Rect(r.x0 + l, r.y0 + t, r.x1 - ri, r.y1 - b))
 
 def replace_page(doc,index,source,source_page):
     with e.open_pdf(source) as replacement:
