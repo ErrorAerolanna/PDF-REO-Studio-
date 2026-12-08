@@ -292,7 +292,7 @@ class Polish:
         self.button(bar,'บันทึก / Apply',apply,True).pack(side='left',padx=3)
         self.label(w,'ไม่บันทึก Key ลงไฟล์ ต้องกรอกใหม่เมื่อเปิดโปรแกรมอีกครั้ง',fg=self.muted).pack(pady=4)
     def splash(self):
-        w=tk.Toplevel(self);w.overrideredirect(True);w.configure(bg='#211A34');ww,hh=520,340;w.geometry(f'{ww}x{hh}+{(self.winfo_screenwidth()-ww)//2}+{(self.winfo_screenheight()-hh)//2}');im=Image.open(e.ROOT/'assets/app_dark.png').convert('RGBA');im.thumbnail((120,120));w.art=ImageTk.PhotoImage(im);tk.Label(w,image=w.art,bg='#211A34').pack(pady=(28,5));tk.Label(w,text='PDF REO Studio',fg='white',bg='#211A34',font=(self.family,26,'bold')).pack();tk.Label(w,text='GOVERNMENT EDITION  •  0.4.5',fg='#C4B5FD',bg='#211A34',font=(self.family,11)).pack(pady=6);p=ttk.Progressbar(w,mode='indeterminate',length=360);p.pack(pady=15);p.start(14);self.withdraw()
+        w=tk.Toplevel(self);w.overrideredirect(True);w.configure(bg='#211A34');ww,hh=520,340;w.geometry(f'{ww}x{hh}+{(self.winfo_screenwidth()-ww)//2}+{(self.winfo_screenheight()-hh)//2}');im=Image.open(e.ROOT/'assets/app_dark.png').convert('RGBA');im.thumbnail((120,120));w.art=ImageTk.PhotoImage(im);tk.Label(w,image=w.art,bg='#211A34').pack(pady=(28,5));tk.Label(w,text='PDF REO Studio',fg='white',bg='#211A34',font=(self.family,26,'bold')).pack();tk.Label(w,text='GOVERNMENT EDITION  •  0.5.1',fg='#C4B5FD',bg='#211A34',font=(self.family,11)).pack(pady=6);p=ttk.Progressbar(w,mode='indeterminate',length=360);p.pack(pady=15);p.start(14);self.withdraw()
         def done():p.stop();w.destroy();self.deiconify()
         self.after(650,done)
     @staticmethod

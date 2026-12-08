@@ -89,11 +89,35 @@ class ToolsV050:
             encoding='utf-8',
         )
 
+    def dialog(self, title, geometry='780x600'):
+        """DPI-aware dialog sizing clamped safely inside screen bounds so buttons never clip at 125%/150% scaling."""
+        w = tk.Toplevel(self)
+        w.title(title)
+        w.configure(bg=self.bg)
+        w.transient(self)
+        w.minsize(400, 260)
+        try:
+            w.iconphoto(False, self.brand)
+        except (tk.TclError, AttributeError):
+            pass
+        try:
+            dpi_scale = max(1.0, min(1.6, self.winfo_fpixels('1i') / 96.0))
+        except Exception:
+            dpi_scale = 1.0
+        ww, hh = (int(v) for v in geometry.split('x'))
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        ww = min(round(ww * dpi_scale), max(440, sw - 48))
+        hh = min(round(hh * dpi_scale), max(300, sh - 80))
+        x = max(0, min(sw - ww, self.winfo_rootx() + (self.winfo_width() - ww) // 2))
+        y = max(0, min(sh - hh, self.winfo_rooty() + (self.winfo_height() - hh) // 2))
+        w.geometry(f'{ww}x{hh}+{x}+{y}')
+        return w
+
     def build(self):
         self._load_v050_prefs()
         self.fontsize = max(9, min(16, round(11 * getattr(self, 'ui_scale', 1.0))))
         super().build()
-        self.title('PDF REO Studio • Professional Government Edition 0.5.0')
+        self.title('PDF REO Studio • Professional Government Edition 0.5.1')
 
     def quit_app(self):
         wn.close_crash_logging()
@@ -118,7 +142,7 @@ class ToolsV050:
         self.clear()
         b = self.body
         self.label(b, self.tr('พื้นที่ทำงานเอกสาร', 'Your document workspace'), 24, True).pack(anchor='w', padx=24, pady=(16, 0))
-        self.label(b, self.tr('จัดการ PDF และงานสารบรรณในเครื่องของคุณ • v0.5.0', 'PDF and document tools, on your device • v0.5.0'), fg=self.muted, size=11).pack(anchor='w', padx=25, pady=(2, 6))
+        self.label(b, self.tr('จัดการ PDF และงานสารบรรณในเครื่องของคุณ • v0.5.1', 'PDF and document tools, on your device • v0.5.1'), fg=self.muted, size=11).pack(anchor='w', padx=25, pady=(2, 6))
 
         hero = self.frame(b, self.hover)
         hero.pack(fill='x', padx=24, pady=(4, 8))
@@ -1246,8 +1270,10 @@ class ToolsV050:
             return
         if self.view != 'editor':
             self.editor()
-        w = self.dialog('ตราประทับราชการ / ลายน้ำ (Stamp & Watermark)', '620x520')
+        w = self.dialog('ตราประทับราชการ / ลายน้ำ (Stamp & Watermark)', '640x520')
         w.grab_set()
+        bar = self.frame(w, self.bg)
+        bar.pack(side='bottom', fill='x', padx=18, pady=10)
         self.label(w, 'ตราประทับข้อความ / ลายน้ำ', 16, True).pack(anchor='w', padx=18, pady=(12, 6))
         txt_var = tk.StringVar(value='สำเนาถูกต้อง')
         mode_var = tk.StringVar(value='stamp')
@@ -1320,8 +1346,6 @@ class ToolsV050:
             ))
             w.destroy()
 
-        bar = self.frame(w, self.bg)
-        bar.pack(fill='x', padx=18, pady=10)
         self.button(bar, 'ยกเลิก', w.destroy).pack(side='right', padx=4)
         self.button(bar, 'วางตราประทับ', apply_stamp, True).pack(side='right')
 
@@ -1330,8 +1354,10 @@ class ToolsV050:
             return
         if self.view != 'editor':
             self.editor()
-        w = self.dialog('ใส่เลขหน้า (รองรับเลขไทย / ข้ามหน้าปก)', '540x420')
+        w = self.dialog('ใส่เลขหน้า (รองรับเลขไทย / ข้ามหน้าปก)', '560x440')
         w.grab_set()
+        bar = self.frame(w, self.bg)
+        bar.pack(side='bottom', fill='x', padx=18, pady=12)
         self.label(w, 'ตั้งค่าเลขหน้ากระดาษ', 16, True).pack(anchor='w', padx=18, pady=(14, 6))
         fmt_var = tk.StringVar(value='หน้า {n} / {total}')
         pos_var = tk.StringVar(value='top-center')
@@ -1362,8 +1388,6 @@ class ToolsV050:
             ))
             w.destroy()
 
-        bar = self.frame(w, self.bg)
-        bar.pack(fill='x', padx=18, pady=12)
         self.button(bar, 'ยกเลิก', w.destroy).pack(side='right', padx=4)
         self.button(bar, 'ใส่เลขหน้า', apply_nums, True).pack(side='right')
 
@@ -1371,8 +1395,10 @@ class ToolsV050:
         """Draw a transparent-background signature with the mouse and save to Signature Library."""
         root = self.pref / 'signatures'
         root.mkdir(exist_ok=True)
-        w = self.dialog('วาดลายเซ็นด้วยเมาส์ (พื้นหลังโปร่งใส)', '620x420')
+        w = self.dialog('วาดลายเซ็นด้วยเมาส์ (พื้นหลังโปร่งใส)', '620x440')
         w.grab_set()
+        bar = self.frame(w, self.bg)
+        bar.pack(side='bottom', fill='x', padx=16, pady=10)
         self.label(w, 'เซ็นชื่อในกรอบด้านล่าง (บันทึกเป็น PNG โปร่งใสอัตโนมัติ)', 13, True).pack(anchor='w', padx=16, pady=(12, 4))
         col_var = tk.StringVar(value='#1E3A8A')
         width_var = tk.IntVar(value=3)
@@ -1430,8 +1456,6 @@ class ToolsV050:
             saved_path[0] = str(out)
             w.destroy()
 
-        bar = self.frame(w, self.bg)
-        bar.pack(fill='x', padx=16, pady=10)
         self.button(bar, 'ล้างกระดาน', lambda: (c.delete('all'), strokes.clear())).pack(side='left')
         self.button(bar, 'ยกเลิก', w.destroy).pack(side='right', padx=4)
         self.button(bar, 'บันทึกลายเซ็น', save_sig, True).pack(side='right')
@@ -1593,7 +1617,9 @@ class ToolsV050:
             return
         if self.view != 'editor':
             self.editor()
-        w = self.dialog('REO AI Smart Office', '1020x760')
+        w = self.dialog('REO AI Smart Office', '1020x740')
+        buttons = self.frame(w)
+        buttons.pack(side='bottom', fill='x', padx=16, pady=8)
         hero = self.frame(w, self.bg)
         hero.pack(fill='x', padx=16, pady=6)
         mascot = self.icon('ai', 64)
@@ -1695,8 +1721,6 @@ class ToolsV050:
 
         question = tk.Entry(w, font=(self.family, 11), bg=self.panel, fg=self.fg, insertbackground=self.fg)
         question.pack(fill='x', padx=16, pady=4, ipady=3)
-        buttons = self.frame(w)
-        buttons.pack(fill='x', padx=16, pady=8)
         self.button(buttons, 'ถาม AI / Ask', lambda: run(question.get()), True).pack(side='left', padx=2)
         self.button(buttons, 'ปรับแก้ร่างต่อ', lambda: run(question.get() or 'ปรับปรุงร่างให้กระชับและเป็นทางการมากขึ้น', include_draft=True)).pack(side='left', padx=2)
         self.button(buttons, 'คัดลอกร่าง', lambda: (self.clipboard_clear(), self.clipboard_append(dst.get('1.0', 'end-1c')))).pack(side='left', padx=2)
@@ -1732,6 +1756,8 @@ class ToolsV050:
     # ---------------- 12. Document Register (Search, Filter, Delete, Attach/Open PDF, Due Highlight, Backup) ----------------
     def register(self):
         w = self.dialog('ทะเบียนหนังสือรับ–ส่ง / Register', '1080x660')
+        bar = self.frame(w)
+        bar.pack(side='bottom', fill='x', padx=12, pady=8)
         db = self.pref / 'register.sqlite'
         with closing(sqlite3.connect(db)) as c:
             c.execute('CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY,kind TEXT,ref TEXT,date TEXT,subject TEXT,owner TEXT,due TEXT,status TEXT)')
@@ -1867,9 +1893,6 @@ class ToolsV050:
         q_var.trace_add('write', load)
         fk_var.trace_add('write', load)
         fs_var.trace_add('write', load)
-
-        bar = self.frame(w)
-        bar.pack(fill='x', padx=12, pady=8)
 
         def export_csv():
             out = self.dest('.csv', 'REO_register')
@@ -2223,11 +2246,13 @@ class ToolsV050:
 
     # ---------------- 17. Settings & AI Setup (DPAPI Opt-In + Default Font + UI Scale + Save Dir) ----------------
     def ai_setup(self):
-        w = self.dialog('Gemini AI Setup', '760x710')
-        art = self.icon('ai', 72)
+        w = self.dialog('Gemini AI Setup', '760x680')
+        bar = self.frame(w, self.bg)
+        bar.pack(side='bottom', pady=10)
+        art = self.icon('ai', 64)
         a = tk.Label(w, image=art, bg=self.bg)
         a.image = art
-        a.pack(pady=6)
+        a.pack(pady=4)
         self.label(w, 'REO Assistant • Google Gemini', 18, True).pack()
         self.label(w, 'ประมวลผลออนไลน์ ไม่ต้องลงโมเดล AI ในเครื่อง\nFree Tier มีโควตา ห้ามส่งข้อมูลลับหรือข้อมูลส่วนบุคคล', fg=self.muted, wraplength=600, justify='center').pack(pady=4)
         self.label(w, 'API Key', bold=True).pack(anchor='w', padx=24)
@@ -2345,15 +2370,15 @@ class ToolsV050:
             path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
             w.destroy()
 
-        bar = self.frame(w, self.bg)
-        bar.pack(pady=10)
         self.button(bar, 'สร้าง API Key', lambda: webbrowser.open('https://aistudio.google.com/apikey')).pack(side='left', padx=3)
         self.button(bar, 'ทดสอบการเชื่อมต่อ', test).pack(side='left', padx=3)
         self.button(bar, 'ล้าง Key ที่บันทึกไว้', lambda: (wn.clear_encrypted_key(self.pref), key.set(''), remember.set(False), mb.showinfo('Gemini', 'ล้าง Key ที่บันทึกไว้แล้ว', parent=w))).pack(side='left', padx=3)
         self.button(bar, 'บันทึก / Apply', apply, True).pack(side='left', padx=3)
 
     def settings(self):
-        w = self.dialog(self.tr('ตั้งค่า', 'Settings'), '640x680')
+        w = self.dialog(self.tr('ตั้งค่า', 'Settings'), '660x660')
+        bar = self.frame(w, self.bg)
+        bar.pack(side='bottom', fill='x', padx=20, pady=10)
         lng = tk.StringVar(value=self.lang)
         theme = tk.StringVar(value='dark' if self.dark else 'light')
         model = tk.StringVar(value=self.model)
@@ -2363,6 +2388,18 @@ class ToolsV050:
         scale_var = tk.StringVar(value=f'{round(self.ui_scale * 100)}%')
         save_dir = tk.StringVar(value=self.default_save_dir)
 
+        shell = self.frame(w, self.bg)
+        shell.pack(fill='both', expand=True)
+        cv = tk.Canvas(shell, bg=self.bg, highlightthickness=0)
+        ys = ttk.Scrollbar(shell, command=cv.yview)
+        ys.pack(side='right', fill='y')
+        cv.pack(side='left', fill='both', expand=True)
+        cv.configure(yscrollcommand=ys.set)
+        body = self.frame(cv, self.bg)
+        win_id = cv.create_window((0, 0), window=body, anchor='nw')
+        body.bind('<Configure>', lambda ev: cv.configure(scrollregion=cv.bbox('all')))
+        cv.bind('<Configure>', lambda ev: cv.itemconfigure(win_id, width=ev.width))
+
         for title_s, var, opts in [
             ('Language / ภาษา', lng, ('th', 'en')),
             ('Theme / ธีม', theme, ('dark', 'light')),
@@ -2371,18 +2408,18 @@ class ToolsV050:
             ('ขนาดตัวอักษรเมนู (UI Scale)', scale_var, ('100%', '115%', '125%', '140%')),
             ('Gemini model', model, MODELS),
         ]:
-            self.label(w, title_s, bold=True, size=10).pack(anchor='w', padx=20, pady=(7, 2))
-            ttk.Combobox(w, textvariable=var, values=opts, state='normal' if var in (model, n_size) else 'readonly').pack(fill='x', padx=20)
+            self.label(body, title_s, bold=True, size=10).pack(anchor='w', padx=20, pady=(7, 2))
+            ttk.Combobox(body, textvariable=var, values=opts, state='normal' if var in (model, n_size) else 'readonly').pack(fill='x', padx=20)
 
-        self.label(w, 'โฟลเดอร์บันทึกเริ่มต้น (เว้นว่าง = ใช้โฟลเดอร์ล่าสุด)', bold=True, size=10).pack(anchor='w', padx=20, pady=(7, 2))
-        dr = self.frame(w, self.bg)
+        self.label(body, 'โฟลเดอร์บันทึกเริ่มต้น (เว้นว่าง = ใช้โฟลเดอร์ล่าสุด)', bold=True, size=10).pack(anchor='w', padx=20, pady=(7, 2))
+        dr = self.frame(body, self.bg)
         dr.pack(fill='x', padx=20)
         tk.Entry(dr, textvariable=save_dir, bg=self.panel, fg=self.fg, insertbackground=self.fg, font=(self.family, 10)).pack(side='left', fill='x', expand=True, ipady=2)
         self.button(dr, 'เลือก...', lambda: (lambda d_p: save_dir.set(d_p) if d_p else None)(fd.askdirectory(parent=w))).pack(side='left', padx=4)
 
-        tk.Checkbutton(w, text='Continuous scrolling / เลื่อนหน้าต่อเนื่อง', variable=cont, bg=self.bg, fg=self.fg, selectcolor=self.panel).pack(anchor='w', padx=20, pady=8)
-        self.label(w, 'กลุ่มงาน / Department names', bold=True, size=10).pack(anchor='w', padx=20)
-        g = tk.Entry(w, font=(self.family, 10), bg=self.panel, fg=self.fg, insertbackground=self.fg)
+        tk.Checkbutton(body, text='Continuous scrolling / เลื่อนหน้าต่อเนื่อง', variable=cont, bg=self.bg, fg=self.fg, selectcolor=self.panel).pack(anchor='w', padx=20, pady=8)
+        self.label(body, 'กลุ่มงาน / Department names', bold=True, size=10).pack(anchor='w', padx=20)
+        g = tk.Entry(body, font=(self.family, 10), bg=self.panel, fg=self.fg, insertbackground=self.fg)
         g.insert(0, self.groups)
         g.pack(fill='x', padx=20, pady=4, ipady=2)
 
@@ -2408,16 +2445,14 @@ class ToolsV050:
             w.destroy()
             self.build()
 
-        bar = self.frame(w, self.bg)
-        bar.pack(fill='x', padx=20, pady=10)
         self.button(bar, 'บันทึก / Apply', apply, True).pack(side='right', padx=3)
         self.button(bar, 'Gemini AI Setup', self.ai_setup, icon_key='ai').pack(side='left', padx=3)
         self.button(bar, self.tr('กู้คืนงาน', 'Recovery'), lambda: (w.destroy(), self.workspace_options()), icon_key='settings').pack(side='left', padx=3)
 
     # ---------------- 18. Diagnostics (Open App Data Folder, Crash Log Viewer, Update Check) ----------------
     def diagnostics(self):
-        w = self.dialog('REO System Diagnostics • v0.5.0', '780x560')
-        self.label(w, 'System Diagnostics & Maintenance (v0.5.0)', 18, True).pack(anchor='w', padx=15, pady=8)
+        w = self.dialog('REO System Diagnostics • v0.5.1', '780x560')
+        self.label(w, 'System Diagnostics & Maintenance (v0.5.1)', 18, True).pack(anchor='w', padx=15, pady=8)
         bottom = self.frame(w)
         bottom.pack(side='bottom', fill='x', padx=12, pady=8)
         t = self.text_widget(w, height=1)
@@ -2426,7 +2461,7 @@ class ToolsV050:
         def check():
             def worker():
                 lines = [
-                    'Version: 0.5.0',
+                    'Version: 0.5.1',
                     f'PDF engine: {fitz.VersionBind}',
                     f'Platform: {sys.platform}',
                     f'App data dir: {self.pref}',
@@ -2472,7 +2507,7 @@ class ToolsV050:
                         webbrowser.open(info['url'])
                 else:
                     mb.showinfo('ตรวจสอบอัปเดต', f'{info["note"]}\nเวอร์ชันปัจจุบัน: {info["current"]}', parent=w)
-            self.job(lambda: wn.check_github_updates(current_version='0.5.0'), done_upd)
+            self.job(lambda: wn.check_github_updates(current_version='0.5.1'), done_upd)
 
         def export_diag():
             path = self.dest('.txt', 'REO_diagnostics')

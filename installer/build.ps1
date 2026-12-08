@@ -54,11 +54,11 @@ $mode=if($CoreOnly){'core'}else{'full'}
 $exe=(Resolve-Path 'dist\PDF_REO_Studio\PDF_REO_Studio.exe').Path
 $proc=Start-Process $exe -ArgumentList "--self-test $mode `"$testFile`"" -Wait -PassThru
 if ($proc.ExitCode -ne 0 -or !(Test-Path $testFile) -or (Get-Content $testFile -Raw) -notmatch '^PASS') { if(Test-Path $testFile){Get-Content $testFile}; throw 'Frozen self-test failed' }
-$dist='dist\PDF_REO_Studio'; Copy-Item README_TH.md,THIRD_PARTY.md,RELEASE_030.md,RELEASE_040.md,RELEASE_041.md,RELEASE_042.md,RELEASE_043.md,RELEASE_044.md,RELEASE_045.md,RELEASE_050.md,UX_AUDIT_50_TH.md,PROJECT_HANDOFF_TH.md "$dist\"; if(Test-Path LICENSE){Copy-Item LICENSE "$dist\"}
+$dist='dist\PDF_REO_Studio'; Copy-Item README_TH.md,THIRD_PARTY.md,RELEASE_030.md,RELEASE_040.md,RELEASE_041.md,RELEASE_042.md,RELEASE_043.md,RELEASE_044.md,RELEASE_045.md,RELEASE_050.md,RELEASE_051.md,UX_AUDIT_50_TH.md,PROJECT_HANDOFF_TH.md "$dist\"; if(Test-Path LICENSE){Copy-Item LICENSE "$dist\"}
 & $python -m piplicenses --with-license-file --format=plain | Out-File "$dist\THIRD_PARTY_LICENSES.txt" -Encoding utf8
 if ($LASTEXITCODE -ne 0) { throw 'License inventory failed' }
 # Include source for review / AGPL compliance support.
-$source=@('app.py','engine.py','studio_upgrade.py','polish.py','exports.py','pro_engine.py','pro_ui.py','precision_tools.py','editor_v050.py','tools_v050.py','win_native.py','PROJECT_HANDOFF_TH.md','RELEASE_044.md','RELEASE_045.md','RELEASE_050.md','UX_AUDIT_50_TH.md','RELEASE_040.md','RELEASE_041.md','RELEASE_042.md','RELEASE_043.md','requirements.txt','requirements-full.txt','README_TH.md','THIRD_PARTY.md','RELEASE_030.md','installer','assets','tests','.github','BUILD_WINDOWS.bat','RUN_DEV.bat'); if(Test-Path LICENSE){$source+='LICENSE'}
+$source=@('app.py','engine.py','studio_upgrade.py','polish.py','exports.py','pro_engine.py','pro_ui.py','precision_tools.py','editor_v050.py','tools_v050.py','win_native.py','PROJECT_HANDOFF_TH.md','RELEASE_044.md','RELEASE_045.md','RELEASE_050.md','RELEASE_051.md','UX_AUDIT_50_TH.md','RELEASE_040.md','RELEASE_041.md','RELEASE_042.md','RELEASE_043.md','requirements.txt','requirements-full.txt','README_TH.md','THIRD_PARTY.md','RELEASE_030.md','installer','assets','tests','.github','BUILD_WINDOWS.bat','RUN_DEV.bat'); if(Test-Path LICENSE){$source+='LICENSE'}
 Compress-Archive -Path $source -DestinationPath "$dist\source.zip" -Force
 $iscc=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
 if (!(Test-Path $iscc)) { $iscc=Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe' }

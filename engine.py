@@ -69,14 +69,35 @@ def _font_search_dirs() -> list[Path]:
     return dirs
 
 
+_FONT_CACHE = None
+_ARCHIVE_CACHE = {}
+
+
+def _scan_font_files() -> dict[str, tuple[Path, str]]:
+    """Scan local font directories once and cache lowercase filename -> (dir, actual_name)."""
+    global _FONT_CACHE
+    if _FONT_CACHE is not None:
+        return _FONT_CACHE
+    mapping: dict[str, tuple[Path, str]] = {}
+    for d in _font_search_dirs():
+        try:
+            for item in d.iterdir():
+                if item.suffix.lower() == '.ttf':
+                    key = item.name.lower()
+                    if key not in mapping:
+                        mapping[key] = (d, item.name)
+        except OSError:
+            pass
+    _FONT_CACHE = mapping
+    return mapping
+
+
 def available_pdf_fonts() -> list[str]:
-    """Return prioritized Thai-capable font names available on this system (plus safe fallback)."""
+    """Return prioritized Thai-capable font names available on this system (cached)."""
     found = []
-    dirs = _font_search_dirs()
-    lower_maps = [{f.name.lower(): f.name for f in d.glob('*.ttf')} for d in dirs]
+    fmap = _scan_font_files()
     for name, files in FONT_FILE_CANDIDATES.items():
-        reg = files[0].lower()
-        if any(reg in m for m in lower_maps):
+        if files[0].lower() in fmap:
             found.append(name)
     for fallback in ('IBM Plex Sans Thai', 'TH Sarabun New', 'Segoe UI', 'sans-serif'):
         if fallback not in found:
@@ -85,11 +106,13 @@ def available_pdf_fonts() -> list[str]:
 
 
 def _build_font_css_and_archive(font_name: str):
-    """Build @font-face CSS and fitz.Archive when TTF files are present locally."""
-    dirs = _font_search_dirs()
+    """Build @font-face CSS and fitz.Archive using cached font map (fast, zero repeated disk scan)."""
+    if font_name in _ARCHIVE_CACHE:
+        return _ARCHIVE_CACHE[font_name]
     files = FONT_FILE_CANDIDATES.get(font_name)
-    if not dirs or not files:
+    if not files:
         return '', None
+    fmap = _scan_font_files()
     variants = [
         (files[0], 'normal', 'normal'),
         (files[1], 'bold', 'normal'),
@@ -100,27 +123,23 @@ def _build_font_css_and_archive(font_name: str):
     rules = []
     safe_family = re.sub(r'[^a-zA-Z0-9 _-]', '', font_name) or 'REOFont'
     for fname, weight, fstyle in variants:
-        target_lower = fname.lower()
-        actual = None
-        for d in dirs:
-            for item in d.glob('*.ttf'):
-                if item.name.lower() == target_lower:
-                    actual = item.name
-                    if str(d) not in used_dirs:
-                        used_dirs.append(str(d))
-                    break
-            if actual:
-                break
-        if actual:
+        hit = fmap.get(fname.lower())
+        if hit:
+            d, actual = hit
+            if str(d) not in used_dirs:
+                used_dirs.append(str(d))
             rules.append(
                 f"@font-face {{ font-family: '{safe_family}'; src: url('{actual}'); font-weight: {weight}; font-style: {fstyle}; }}"
             )
     if not rules:
+        _ARCHIVE_CACHE[font_name] = ('', None)
         return '', None
     archive = fitz.Archive(used_dirs[0])
     for extra in used_dirs[1:]:
         archive.add(extra)
-    return '\n'.join(rules) + '\n', archive
+    res = ('\n'.join(rules) + '\n', archive)
+    _ARCHIVE_CACHE[font_name] = res
+    return res
 
 
 def _valid_hex(value: str, fallback: str = '') -> str:
@@ -541,6 +560,11 @@ def ocr(path,out=None,lang='tha+eng',dpi=300):
 import hashlib
 
 def fingerprint(doc):
+    # Flush MuPDF's decoded-image cache so prior tiny thumbnail renders never serve subsampled JPEGs.
+    try:
+        fitz.TOOLS.store_shrink(100)
+    except Exception:
+        pass
     result=[]
     for page in doc:
         scale=min(.65,700/max(page.rect.width,page.rect.height))
